@@ -190,7 +190,10 @@ func TestEndToEnd(t *testing.T) {
 	mux.HandleFunc("/announce", func(w http.ResponseWriter, r *http.Request) {
 		announced.Store(r.URL.Query().Get("port")+" "+hex.EncodeToString([]byte(r.URL.Query().Get("info_hash")))[:6], r.UserAgent())
 		peers := string([]byte{127, 0, 0, 1, byte(bPort >> 8), byte(bPort)})
-		fmt.Fprintf(w, "d8:intervali5e5:peers6:%se", peers)
+		if r.URL.Query().Get("port") == fmt.Sprint(bPort) {
+			peers = "" // 不能把 B 自己的地址告诉 B：它连到自己后会封掉这个 IP，A 就连不进来了
+		}
+		fmt.Fprintf(w, "d8:intervali5e5:peers%d:%se", len(peers), peers)
 	})
 	var torrents sync.Map
 	mux.HandleFunc("/t/", func(w http.ResponseWriter, r *http.Request) {
@@ -330,8 +333,8 @@ func TestEndToEnd(t *testing.T) {
 		for i := 0; i < 60; i++ {
 			e.Check(ctx, id)
 			e.Monitor(ctx)
-			// Windows 上要等 25 秒左右才轮到从本机回环地址问 tracker，直接告诉它做种端在哪。
-			if r, err := peer.PostForm("http://"+os.Getenv("QB_A")+"/api/v2/torrents/addPeers", url.Values{"hashes": {strings.Join(hashes, "|")}, "peers": {strings.Join(localPeers(bPort), "|")}}); err == nil {
+			// 直接告诉 A 做种端在哪，不等它去问 tracker。
+			if r, err := peer.PostForm("http://"+os.Getenv("QB_A")+"/api/v2/torrents/addPeers", url.Values{"hashes": {strings.Join(hashes, "|")}, "peers": {localPeers(bPort)[0]}}); err == nil {
 				r.Body.Close()
 			}
 			sh := e.Show(id)
