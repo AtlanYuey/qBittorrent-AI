@@ -1,26 +1,38 @@
 package web
 
 import (
+	"bufio"
 	"encoding/json"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
 	"github.com/AtlanYuey/qBittorrent-AI/internal/engine"
+	"github.com/AtlanYuey/qBittorrent-AI/internal/llm"
 	"github.com/AtlanYuey/qBittorrent-AI/internal/tg"
 )
 
 type call struct {
-	method, path, body, from, host, cookie string
-	noHeader                               bool
+	method, path, body, from, host, cookie, token string
+	noHeader                                      bool
 }
 
 func setup(t *testing.T) (*Server, func(call) *http.Response) {
 	dir := t.TempDir()
 	cfg, err := config.Open(dir)
 	if err != nil {
+		t.Fatal(err)
+	}
+	c := cfg.Get()
+	c.Web = true
+	if err := cfg.Set(c); err != nil {
 		t.Fatal(err)
 	}
 	m := tg.New(dir)
@@ -35,6 +47,9 @@ func setup(t *testing.T) (*Server, func(call) *http.Response) {
 		r.RemoteAddr, r.Host = c.from+":5555", c.host
 		if !c.noHeader {
 			r.Header.Set("X-ZF", "1")
+		}
+		if c.token != "" {
+			r.Header.Set("Authorization", "Bearer "+c.token)
 		}
 		if c.cookie != "" {
 			r.Header.Set("Cookie", c.cookie)
@@ -120,7 +135,7 @@ func TestConfigSecrets(t *testing.T) {
 	if strings.Contains(sb.String(), "SECRET") || !strings.Contains(sb.String(), `"qbPass":true`) {
 		t.Error("设置接口泄露了密码：", sb.String())
 	}
-	// 留空不改；换了 AI 地址必须重新填密钥。
+	// 留空不改。
 	keep := `{"config":{"qb":{"url":"http://127.0.0.1:2","user":"admin","pass":""}}}`
 	if r := do(call{method: "POST", path: "/api/config", body: keep, from: local, host: lhost}); r.StatusCode != 200 {
 		t.Error(r.Status)
@@ -128,10 +143,216 @@ func TestConfigSecrets(t *testing.T) {
 	if c := s.cfg.Get(); c.QB.Pass != "QBSECRET" || c.QB.URL != "http://127.0.0.1:2" || c.Root != root {
 		t.Error("留空时应保留原密码和其他设置")
 	}
-	if r := do(call{method: "POST", path: "/api/test/ai", body: `{"config":{"llm":{"kind":"openai","baseUrl":"https://evil.example/v1","model":"m"}}}`, from: local, host: lhost}); r.StatusCode != 400 {
-		t.Error("不应把旧密钥发往新地址：", r.Status)
+	if s.cfg.Get().LLM.Key != "" {
+		t.Error("普通设置接口不应能改 AI 密钥和地址")
 	}
 	if r := do(call{method: "GET", path: "/api/image?u=http://127.0.0.1:1/x", from: local, host: lhost}); r.StatusCode != 400 {
 		t.Error("图片接口只能访问 Bangumi")
+	}
+}
+
+func body(t *testing.T, r *http.Response) map[string]any {
+	t.Helper()
+	var m map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func TestPair(t *testing.T) {
+	s, do := setup(t)
+	c := s.cfg.Get()
+	c.Web = false
+	_ = s.cfg.Set(c)
+	state := func(from, tok string) int {
+		return do(call{method: "GET", path: "/api/state", from: from, host: lanURL, token: tok}).StatusCode
+	}
+	if r := do(call{method: "GET", path: "/", from: local, host: lhost}); r.StatusCode != 403 {
+		t.Error("没打开浏览器访问时，网页应该打不开：", r.StatusCode)
+	}
+	if do(call{method: "GET", path: "/api/state", from: local, host: lhost}).StatusCode != 401 {
+		t.Error("没打开浏览器访问时，本机网页也不能用接口")
+	}
+	if state(local, s.local) != 200 || state(lan, s.local) != 401 || state(local, "x") != 401 {
+		t.Error("本机密钥的检查不对")
+	}
+	pair := func(code, from string) *http.Response {
+		return do(call{method: "POST", path: "/api/pair", body: `{"Code":"` + code + `","Name":"书房电脑"}`, from: from, host: lanURL})
+	}
+	if pair("123456", lan).StatusCode != 403 {
+		t.Error("还没生成配对码就配对成功了")
+	}
+	if do(call{method: "POST", path: "/api/pair/new", from: lan, host: lanURL}).StatusCode != 401 {
+		t.Error("没有授权也能生成配对码")
+	}
+	code := body(t, do(call{method: "POST", path: "/api/pair/new", from: local, host: lhost, token: s.local}))["code"].(string)
+	if pair(code, "8.8.8.8").StatusCode != 403 {
+		t.Error("外网地址也能配对")
+	}
+	if pair(code[:3]+" "+code[3:], lan).StatusCode != 200 {
+		t.Fatal("配对失败")
+	}
+	if pair(code, lan).StatusCode != 403 {
+		t.Error("配对码用了两次")
+	}
+	code = body(t, do(call{method: "POST", path: "/api/pair/new", from: local, host: lhost, token: s.local}))["code"].(string)
+	wrong := "000000"
+	if wrong == code {
+		wrong = "000001"
+	}
+	for range 5 {
+		pair(wrong, lan)
+	}
+	if pair(code, lan).StatusCode != 403 {
+		t.Error("猜错 5 次后配对码还有效")
+	}
+	code, _ = s.dev.newCode()
+	tok := body(t, pair(code, lan))["token"].(string)
+	if state(lan, tok) != 200 {
+		t.Fatal("配对后不能用")
+	}
+	if len(newDevices(s.dir).List) != 2 {
+		t.Error("设备没有保存")
+	}
+	var list []map[string]any
+	_ = json.NewDecoder(do(call{method: "GET", path: "/api/devices", from: lan, host: lanURL, token: tok}).Body).Decode(&list)
+	id := ""
+	for _, d := range list {
+		if d["hash"] != nil {
+			t.Error("接口泄露了令牌哈希")
+		}
+		if d["me"] == true {
+			id = d["id"].(string)
+		}
+	}
+	do(call{method: "POST", path: "/api/devices/remove", body: `{"ID":"` + id + `"}`, from: local, host: lhost, token: s.local})
+	if state(lan, tok) != 401 {
+		t.Error("移除设备后仍然能用")
+	}
+	// 设了访问密码时，也可以直接用密码连接。
+	if do(call{method: "POST", path: "/api/password", body: `{"New":"secret-1"}`, from: local, host: lhost, token: s.local}).StatusCode != 200 {
+		t.Fatal("设置密码失败")
+	}
+	if pair("bad-pass", lan).StatusCode != 403 || pair("secret-1", lan).StatusCode != 200 {
+		t.Error("用密码连接不对")
+	}
+}
+
+func TestDiscoverAndLocal(t *testing.T) {
+	s, _ := setup(t)
+	p, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.UDPPort = p.LocalAddr().(*net.UDPAddr).Port
+	p.Close()
+	c := s.cfg.Get()
+	c.Port = 18686
+	_ = s.cfg.Set(c)
+	if err := s.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	conn, _ := net.Dial("udp4", fmt.Sprintf("127.0.0.1:%d", s.UDPPort))
+	_, _ = conn.Write([]byte("别的程序"))
+	_, _ = conn.Write([]byte(discoverAsk))
+	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	b := make([]byte, 500)
+	n, err := conn.Read(b)
+	var m map[string]any
+	if err != nil || json.Unmarshal(b[:n], &m) != nil || m["id"] != s.dev.Host || m["port"].(float64) != float64(s.port) {
+		t.Fatalf("%v %s", err, b[:n])
+	}
+	var core struct {
+		Port int
+		Key  string
+	}
+	raw, _ := os.ReadFile(filepath.Join(s.dir, "core.json"))
+	_ = json.Unmarshal(raw, &core)
+	r, _ := http.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:%d/api/stream?chat=1", core.Port), nil)
+	r.Header.Set("Authorization", "Bearer "+core.Key)
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatal(err, resp)
+	}
+	defer resp.Body.Close()
+	got := ""
+	sc := bufio.NewScanner(resp.Body)
+	next := func(want string) {
+		t.Helper()
+		for sc.Scan() {
+			if got = sc.Text(); strings.Contains(got, want) {
+				return
+			}
+		}
+		t.Fatal("没有收到 ", want)
+	}
+	next("event: chat")
+	if _, err := s.eng.Chat.Send("你好", nil); err != nil {
+		t.Fatal(err)
+	}
+	next("你好")
+	s.eng.Log("info", "", "测试")
+	next("change")
+}
+
+func TestAISetup(t *testing.T) {
+	s, do := setup(t)
+	var keys []string
+	ai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		keys = append(keys, r.Header.Get("Authorization"))
+		if r.Header.Get("Authorization") != "Bearer good" {
+			http.Error(w, `{"error":{"message":"bad key"}}`, 401)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/models") {
+			_, _ = w.Write([]byte(`{"data":[{"id":"text-embedding-3"},{"id":"chat-mini"},{"id":"chat-vl-max"},{"id":"tts-1"}]}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"ok\":true}"},"finish_reason":"stop"}]}`))
+	}))
+	defer ai.Close()
+	post := func(path string, v map[string]any) *http.Response {
+		b, _ := json.Marshal(v)
+		return do(call{method: "POST", path: path, body: string(b), from: local, host: lhost})
+	}
+	r := post("/api/ai/models", map[string]any{"Provider": "custom", "Base": ai.URL + "/v1", "Key": "bad"})
+	if m := body(t, r); r.StatusCode != 400 || !strings.Contains(m["error"].(string), "密钥不对") {
+		t.Error(m)
+	}
+	m := body(t, post("/api/ai/models", map[string]any{"Provider": "custom", "Base": ai.URL + "/v1", "Key": "good"}))
+	l := m["models"].([]any)
+	if len(l) != 2 || l[0].(map[string]any)["id"] != "chat-vl-max" || l[0].(map[string]any)["vision"] != true || l[1].(map[string]any)["vision"] != false {
+		t.Fatal(m)
+	}
+	if r := post("/api/ai/use", map[string]any{"Provider": "custom", "Base": ai.URL + "/v1", "Key": "good", "Model": "chat-vl-max", "Vision": true}); r.StatusCode != 200 {
+		t.Fatal(body(t, r))
+	}
+	if c := s.cfg.Get().LLM; c.Key != "good" || !c.Vision || c.Provider != "custom" {
+		t.Error(c)
+	}
+	// 不重填密钥也能换模型；换了地址或服务商就不能沿用旧密钥。
+	if r := post("/api/ai/use", map[string]any{"Provider": "custom", "Base": ai.URL + "/v1", "Model": "chat-mini"}); r.StatusCode != 200 {
+		t.Error(body(t, r))
+	}
+	keys = nil
+	post("/api/ai/models", map[string]any{"Provider": "custom", "Base": ai.URL + "/v2"})
+	if len(keys) != 1 || strings.Contains(keys[0], "good") {
+		t.Error("旧密钥发给了新地址：", keys)
+	}
+	if r := post("/api/ai/models", map[string]any{"Provider": "deepseek"}); r.StatusCode != 400 {
+		t.Error("换服务商后应要求重新填密钥：", r.StatusCode)
+	}
+	d := body(t, post("/api/ai/detect", map[string]any{"Key": "sk-ant-api03-xxxx"}))
+	if d["sure"] != true || d["providers"].([]any)[0].(map[string]any)["id"] != "anthropic" {
+		t.Error(d)
+	}
+	if d := body(t, post("/api/ai/detect", map[string]any{"Key": "sk-" + strings.Repeat("0a", 16)})); d["sure"] != false || len(d["providers"].([]any)) < 2 {
+		t.Error("多家共用的格式不能自作主张：", d)
+	}
+	if n := len(llm.Providers()); n < 250 {
+		t.Error("服务商目录太少：", n)
 	}
 }

@@ -10,10 +10,8 @@ import (
 	"syscall"
 )
 
-// App 是外壳需要的回调。
+// App 是托盘需要的回调。
 type App struct {
-	URL      func() string // 本机窗口的地址
-	Tray     bool          // 启动时不显示窗口
 	DataDir  string
 	CheckNow func()
 }
@@ -26,7 +24,7 @@ func Alert(text string) { fmt.Fprintln(os.Stderr, text) }
 
 // Run 一直运行到收到退出信号。
 func Run(a App) {
-	fmt.Println("界面地址：", a.URL())
+	fmt.Println("已启动，数据在", a.DataDir)
 	c := make(chan os.Signal, 1)
 	signal.Notify(c, os.Interrupt, syscall.SIGTERM)
 	<-c
@@ -40,3 +38,12 @@ func Autostart(*bool) bool { return false }
 
 // StartQB 在非 Windows 上不可用。
 func StartQB() bool { return false }
+
+// OpenUI 在非 Windows 上不可用。
+func OpenUI() {}
+
+// OldRunning 在非 Windows 上不可用。
+func OldRunning() bool { return false }
+
+// TakeOverAutostart 在非 Windows 上不可用。
+func TakeOverAutostart() {}

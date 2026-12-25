@@ -4,6 +4,7 @@ package web
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -46,21 +47,27 @@ type Server struct {
 	// Autostart 读取或设置开机自启，非 Windows 上为 nil。
 	Autostart func(set *bool) bool
 
-	cfg  *config.Store
-	eng  *engine.Engine
-	tg   *tg.Manager
-	auth *auth
-	dir  string
+	// UDPPort 是自动发现用的端口，测试时可以改。
+	UDPPort int
+
+	cfg   *config.Store
+	eng   *engine.Engine
+	tg    *tg.Manager
+	auth  *auth
+	dev   *devices
+	local string // 本机界面程序用的密钥，每次启动都换
+	dir   string
 
 	mu   sync.Mutex
 	srv  *http.Server
 	addr string
 	port int
+	udp  net.PacketConn
 }
 
 // New 创建服务。
 func New(dir string, cfg *config.Store, eng *engine.Engine, t *tg.Manager) *Server {
-	return &Server{cfg: cfg, eng: eng, tg: t, auth: newAuth(dir), dir: dir}
+	return &Server{UDPPort: DiscoverPort, cfg: cfg, eng: eng, tg: t, auth: newAuth(dir), dev: newDevices(dir), local: token(), dir: dir}
 }
 
 // Listen 按设置开始监听；端口被占用时往后找。设置没变时什么都不做。
@@ -73,6 +80,7 @@ func (s *Server) Listen() error {
 	want := fmt.Sprintf("%s:%d", host, c.Port)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.announce(c.LAN)
 	if s.srv != nil && s.addr == want {
 		return nil
 	}
@@ -99,6 +107,7 @@ func (s *Server) Listen() error {
 	}
 	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	s.srv, s.addr, s.port = srv, want, port
+	s.writeLocal()
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Printf("网页服务停止：%v", err)
@@ -115,6 +124,8 @@ func (s *Server) Close() {
 		_ = s.srv.Close()
 		s.srv = nil
 	}
+	s.announce(false)
+	_ = os.Remove(filepath.Join(s.dir, "core.json"))
 }
 
 // LocalURL 返回本机窗口使用的地址，带一次性登录令牌。
@@ -185,6 +196,12 @@ func (s *Server) Handler() http.Handler {
 	sub, _ := fs.Sub(static, "static")
 	files := http.FileServerFS(sub)
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		if !s.cfg.Get().Web {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.WriteHeader(403)
+			_, _ = io.WriteString(w, "AY-Anime：浏览器访问没有打开。\n要用浏览器，请在 AY-Anime 的“设置 → 设备与访问”里打开。\n更推荐在这台电脑上也安装 AY-Anime，选“连接端”。\n")
+			return
+		}
 		if t := r.URL.Query().Get("t"); t != "" && r.URL.Path == "/" {
 			if loopback(r) && s.auth.redeem(t) {
 				s.auth.grant(w)
@@ -209,7 +226,7 @@ func (s *Server) Handler() http.Handler {
 					return
 				}
 			}
-			r.Body = http.MaxBytesReader(w, r.Body, 25<<20)
+			r.Body = http.MaxBytesReader(w, r.Body, 40<<20)
 			v, err := h(w, r)
 			if err != nil {
 				code := 500
@@ -229,8 +246,54 @@ func (s *Server) Handler() http.Handler {
 
 	api("GET /api/session", true, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		c := s.cfg.Get()
-		return map[string]any{"in": s.allow(r) == nil, "hasPassword": c.PasswordHash != "", "local": loopback(r), "version": s.Version}, nil
+		return map[string]any{"app": "ay-anime", "id": s.dev.Host, "name": hostname(), "in": s.allow(r) == nil, "hasPassword": c.PasswordHash != "", "local": loopback(r), "version": s.Version}, nil
 	})
+	api("POST /api/pair", true, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct{ Code, Name string }
+		if err := read(r, &in); err != nil {
+			return nil, err
+		}
+		ip := clientIP(r)
+		if !private(ip) {
+			return nil, apiError{403, "只能在同一个局域网里配对"}
+		}
+		in.Code = strings.ReplaceAll(strings.TrimSpace(in.Code), " ", "")
+		isCode := len(in.Code) == 6 && strings.Trim(in.Code, "0123456789") == ""
+		h := s.cfg.Get().PasswordHash
+		var err error
+		if isCode {
+			err = s.dev.redeem(in.Code)
+		}
+		if h != "" && (!isCode || err != nil) { // 也可以直接用访问密码
+			if e := s.auth.check(ip.String(), h, in.Code); e == nil || !isCode {
+				err = e
+			}
+		} else if !isCode {
+			err = errors.New("配对码是 6 位数字，在主端的“设置 → 设备与访问”里可以看到")
+		}
+		if err != nil {
+			return nil, apiError{403, err.Error()}
+		}
+		d, t := s.dev.add(in.Name, ip.String())
+		s.eng.Log("info", "", "“%s”已连接到这台主端", d.Name)
+		return map[string]string{"token": t, "id": s.dev.Host, "name": hostname()}, nil
+	})
+	api("POST /api/pair/new", false, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		code, until := s.dev.newCode()
+		return map[string]any{"code": code, "until": until}, nil
+	})
+	api("GET /api/devices", false, func(w http.ResponseWriter, r *http.Request) (any, error) { return s.dev.all(bearer(r)), nil })
+	api("POST /api/devices/remove", false, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct{ ID string }
+		if err := read(r, &in); err != nil {
+			return nil, err
+		}
+		s.dev.remove(in.ID)
+		return ok, nil
+	})
+	s.chatRoutes(api)
+	s.aiRoutes(api)
+	s.subRoutes(api)
 	api("POST /api/login", true, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct{ Password string }
 		if err := read(r, &in); err != nil {
@@ -238,7 +301,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		h := s.cfg.Get().PasswordHash
 		if h == "" {
-			return nil, bad("还没有设置密码，请先在小主机上设置")
+			return nil, bad("还没有设置密码，请先在主端上设置")
 		}
 		if err := s.auth.check(clientIP(r).String(), h, in.Password); err != nil {
 			return nil, apiError{403, err.Error()}
@@ -259,8 +322,8 @@ func (s *Server) Handler() http.Handler {
 			return nil, bad("密码至少 6 位")
 		}
 		c := s.cfg.Get()
-		// 在小主机本机上可以直接重设，忘记密码时用得上；其他设备要先输旧密码。
-		if c.PasswordHash != "" && !(loopback(r) && localHost(r)) {
+		// 在主端本机上可以直接重设，忘记密码时用得上；其他设备要先输旧密码。
+		if c.PasswordHash != "" && !s.atHost(r) {
 			if err := s.auth.check(clientIP(r).String(), c.PasswordHash, in.Old); err != nil {
 				return nil, apiError{403, "原" + err.Error()}
 			}
@@ -301,13 +364,6 @@ func (s *Server) Handler() http.Handler {
 	})
 	api("GET /api/dirs", false, dirs)
 
-	api("POST /api/command", false, func(w http.ResponseWriter, r *http.Request) (any, error) {
-		var in struct{ Text string }
-		if err := read(r, &in); err != nil {
-			return nil, err
-		}
-		return s.eng.Command(r.Context(), in.Text)
-	})
 	api("POST /api/add", false, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct {
 			ID    int
@@ -376,7 +432,7 @@ func (s *Server) Handler() http.Handler {
 		return map[string]int{"count": n}, err
 	})
 
-	api("GET /api/config", false, func(w http.ResponseWriter, r *http.Request) (any, error) { return s.public(), nil })
+	api("GET /api/config", false, func(w http.ResponseWriter, r *http.Request) (any, error) { return s.public(r), nil })
 	api("POST /api/config", false, s.saveConfig)
 	api("POST /api/test/{what}", false, s.test)
 	api("POST /api/tg/{act}", false, func(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -424,18 +480,39 @@ func (s *Server) Handler() http.Handler {
 	})
 }
 
-// allow 判断请求是否已授权。没设密码前只允许小主机本机访问。
+// allow 判断请求是否已授权。界面程序带令牌；浏览器用密码登录，而且要先在设置里打开。
 func (s *Server) allow(r *http.Request) error {
-	if s.cfg.Get().PasswordHash == "" {
+	if t := bearer(r); t != "" {
+		if loopback(r) && subtle.ConstantTimeCompare([]byte(t), []byte(s.local)) == 1 {
+			return nil
+		}
+		if s.dev.find(t, clientIP(r).String()) != nil {
+			return nil
+		}
+		return errors.New("这台电脑的连接已失效，请重新配对")
+	}
+	c := s.cfg.Get()
+	if !c.Web {
+		return errors.New("浏览器访问没有打开，请在 AY-Anime 的“设置 → 设备与访问”里打开")
+	}
+	if c.PasswordHash == "" {
 		if loopback(r) && localHost(r) {
 			return nil
 		}
-		return errors.New("请先在小主机上打开追番助手并设置访问密码")
+		return errors.New("请先在主端的 AY-Anime 里设置访问密码")
 	}
 	if s.auth.valid(r) {
 		return nil
 	}
 	return errors.New("请先登录")
+}
+
+// atHost 判断请求是不是来自主端本机的界面。
+func (s *Server) atHost(r *http.Request) bool {
+	if t := bearer(r); t != "" {
+		return loopback(r) && subtle.ConstantTimeCompare([]byte(t), []byte(s.local)) == 1
+	}
+	return loopback(r) && localHost(r)
 }
 
 func read(r *http.Request, v any) error {
@@ -465,6 +542,7 @@ type epView struct {
 	Batch    bool         `json:"batch"`
 	File     string       `json:"file"`
 	Sub      engine.Sub   `json:"sub"`
+	SubPick  string       `json:"subPick"`
 	Live     *engine.Live `json:"live"`
 }
 
@@ -482,6 +560,7 @@ func (s *Server) eps(sh *engine.Show) []epView {
 				v.State = x.State
 			}
 			v.Note, v.Title, v.Fallback, v.Adopted, v.Batch, v.Sub = x.Note, x.Title, x.Fallback, x.Adopted, x.Batch, x.Sub
+			v.SubPick = x.SubPick
 			if x.Video != "" {
 				v.File = filepath.Base(x.Video)
 			}
@@ -526,7 +605,7 @@ func (s *Server) state() any {
 	ev := s.eng.Events(6)
 	return map[string]any{"shows": shows, "health": s.eng.Health(), "tg": s.tg.Status(), "events": ev, "lan": s.LANURLs(), "lanOn": c.LAN,
 		"setup": map[string]bool{"root": c.Root != "", "password": c.PasswordHash != "", "tgKey": c.TG.APIID != 0 && c.TG.APIHash != "", "ai": s.eng.LLM().Enabled()},
-		"proxy": netx.ProxyLabel(), "version": s.Version, "host": hostname()}
+		"proxy": netx.ProxyLabel(), "version": s.Version, "host": hostname(), "web": c.Web}
 }
 
 func hostname() string { h, _ := os.Hostname(); return h }
@@ -537,6 +616,8 @@ func (s *Server) detail(sh *engine.Show) any {
 	m["tracks"] = sh.Tracks
 	m["summary"] = sh.Subject.Summary
 	m["season"] = sh.Season
+	m["subs"], m["subPick"], m["subName"] = sh.Subs, sh.SubPick, engine.SubName(sh, sh.SubPick)
+	m["subsAt"], m["subsNote"], m["subsBusy"] = sh.SubsAt, sh.SubsNote, s.eng.Scanning(sh.ID)
 	return m
 }
 
@@ -557,21 +638,45 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) (any, error) {
 	if !send("data: hi\n\n") {
 		return nil, nil
 	}
+	var chat <-chan struct{}
+	var epoch, rev int64
+	talk := func() bool {
+		var l []engine.Msg
+		epoch, rev, l = s.eng.Chat.Since(epoch, rev)
+		b, _ := json.Marshal(map[string]any{"epoch": epoch, "rev": rev, "messages": l})
+		return send("event: chat\ndata: " + string(b) + "\n\n")
+	}
+	if r.URL.Query().Get("chat") != "" {
+		c, stop := s.eng.Chat.Subscribe()
+		defer stop()
+		chat = c
+		if !talk() {
+			return nil, nil
+		}
+	}
 	beat := time.NewTicker(25 * time.Second)
 	defer beat.Stop()
+	var soon <-chan time.Time // 状态变化最多每秒通知一次
+	var last time.Time
 	for {
+		ok := true
 		select {
 		case <-r.Context().Done():
 			return nil, nil
 		case <-beat.C:
-			if !send(": \n\n") {
-				return nil, nil
-			}
+			ok = send(": \n\n")
+		case <-chat:
+			ok = talk()
 		case <-ch:
-			if !send("data: change\n\n") {
-				return nil, nil
+			if soon == nil {
+				soon = time.After(max(0, time.Second-time.Since(last)))
 			}
-			time.Sleep(time.Second)
+		case <-soon:
+			soon, last = nil, time.Now()
+			ok = send("data: change\n\n")
+		}
+		if !ok {
+			return nil, nil
 		}
 	}
 }
@@ -667,7 +772,7 @@ func dirs(_ http.ResponseWriter, r *http.Request) (any, error) {
 }
 
 // public 返回设置，去掉所有机密，只说明有没有填过。
-func (s *Server) public() any {
+func (s *Server) public(r *http.Request) any {
 	c := s.cfg.Get()
 	has := map[string]bool{"qbPass": c.QB.Pass != "", "qbKey": c.QB.Key != "", "tgHash": c.TG.APIHash != "", "llmKey": c.LLM.Key != "", "password": c.PasswordHash != ""}
 	c.QB.Pass, c.QB.Key, c.TG.APIHash, c.LLM.Key, c.PasswordHash = "", "", "", "", ""
@@ -675,6 +780,11 @@ func (s *Server) public() any {
 	if fontPath() != "" {
 		m["font"] = FontName
 	}
+	p, _ := llm.Find(c.LLM.Provider)
+	if c.LLM.Kind != "" && p.ID == "" {
+		p, _ = llm.ByBase(c.LLM.Kind, c.LLM.BaseURL)
+	}
+	m["aiProvider"], m["aiName"], m["atHost"] = p.ID, p.Name, s.atHost(r)
 	if s.Autostart != nil {
 		m["autostart"] = s.Autostart(nil)
 	}
@@ -716,18 +826,13 @@ func (s *Server) merge(r *http.Request) (config.Config, map[string]json.RawMessa
 	keep("qbPass", &c.QB.Pass, old.QB.Pass)
 	keep("qbKey", &c.QB.Key, old.QB.Key)
 	keep("tgHash", &c.TG.APIHash, old.TG.APIHash)
-	keep("llmKey", &c.LLM.Key, old.LLM.Key)
-	// 接口地址变了就不能沿用旧密钥，免得把密钥发给别的服务。
-	if c.LLM.BaseURL != old.LLM.BaseURL && c.LLM.Key == old.LLM.Key && old.LLM.Key != "" {
-		return old, nil, bad("AI 接口地址改了，请重新填写密钥")
-	}
+	c.LLM = old.LLM // AI 只在 /api/ai 里改
 	c.QB.URL = strings.TrimSpace(c.QB.URL)
 	c.Root = strings.TrimSpace(c.Root)
 	if c.Root != "" {
 		c.Root = filepath.Clean(c.Root)
 	}
 	c.TG.APIHash = config.Secret(strings.TrimSpace(string(c.TG.APIHash)))
-	c.LLM.Key = config.Secret(strings.TrimSpace(string(c.LLM.Key)))
 	return c, raw, nil
 }
 
@@ -795,12 +900,6 @@ func (s *Server) test(w http.ResponseWriter, r *http.Request) (any, error) {
 		}
 		p, _ := q.DefaultSavePath(ctx)
 		return map[string]string{"text": "连接成功，版本 " + v, "path": p}, nil
-	case "ai":
-		l := llm.Client{Kind: c.LLM.Kind, BaseURL: c.LLM.BaseURL, Key: string(c.LLM.Key), Model: c.LLM.Model}
-		if err := l.Ping(ctx); err != nil {
-			return nil, bad("%s", err.Error())
-		}
-		return map[string]string{"text": "AI 可用"}, nil
 	case "sites":
 		res := map[string]string{}
 		var mu sync.Mutex

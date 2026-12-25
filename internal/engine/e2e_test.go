@@ -323,11 +323,15 @@ func TestEndToEnd(t *testing.T) {
 		return out, nil
 	}
 
-	r, err := e.Command(ctx, "我要追《FX 战士久留美》")
-	if err != nil || r.Added == "" {
-		t.Fatalf("%v %+v", err, r)
+	mid, err := e.Chat.Send("我要追《FX 战士久留美》", nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	id := r.Added
+	r := waitChat(t, e.Chat, mid)
+	if len(r.Found) != 1 || r.Found[0].State != FoundAdded {
+		t.Fatalf("%+v", r)
+	}
+	id := r.Found[0].Show
 	peer := login("http://" + os.Getenv("QB_A"))
 	settle := func(want int) *Show {
 		for i := 0; i < 60; i++ {

@@ -55,6 +55,7 @@ func (s *Secret) UnmarshalJSON(b []byte) error {
 type Config struct {
 	Port         int    `json:"port"`
 	LAN          bool   `json:"lan"`
+	Web          bool   `json:"web"` // 允许用浏览器打开管理界面
 	PasswordHash string `json:"passwordHash"`
 
 	QB struct {
@@ -92,10 +93,12 @@ type Config struct {
 	} `json:"tg"`
 
 	LLM struct {
-		Kind    string `json:"kind"` // ""、claude、openai
-		BaseURL string `json:"baseUrl"`
-		Key     Secret `json:"key"`
-		Model   string `json:"model"`
+		Provider string `json:"provider"` // 服务商编号，见 llm.Providers
+		Kind     string `json:"kind"`     // ""、claude、openai
+		BaseURL  string `json:"baseUrl"`
+		Key      Secret `json:"key"`
+		Model    string `json:"model"`
+		Vision   bool   `json:"vision"` // 这个模型能看图
 	} `json:"llm"`
 
 	Proxy struct {
@@ -182,6 +185,11 @@ func Open(dir string) (*Store, error) {
 	}
 	if err := json.Unmarshal(b, &s.c); err != nil {
 		return nil, fmt.Errorf("设置文件 %s 损坏：%w", s.path, err)
+	}
+	// 1.x 的设置里没有这一项；那时设了密码就是在用浏览器访问，升级后保持不变。
+	var raw map[string]json.RawMessage
+	if _ = json.Unmarshal(b, &raw); raw["web"] == nil {
+		s.c.Web = s.c.PasswordHash != ""
 	}
 	return s, nil
 }

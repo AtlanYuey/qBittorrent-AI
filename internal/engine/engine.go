@@ -28,7 +28,7 @@ import (
 )
 
 const (
-	tag       = "追番助手"
+	tag       = "追番助手" // 1.x 就在用，改了会认不出升级前的任务
 	category  = "追番"
 	stallZero = 3 * time.Hour  // 完全没有进度多久算没人做种
 	stallPart = 24 * time.Hour // 下了一部分后停住多久算断种
@@ -49,6 +49,9 @@ type Engine struct {
 	db  *store
 	tg  Telegram
 
+	// Chat 是和用户的对话。
+	Chat *Chat
+
 	// StartQB 在 qBittorrent 没运行时尝试启动它，返回是否启动了。
 	StartQB func() bool
 	// Fetch 查询资源站，测试时可替换。
@@ -64,6 +67,7 @@ type Engine struct {
 	locks     map[string]*sync.Mutex
 	startQBAt time.Time // 最早什么时候可以再次尝试启动 qBittorrent
 	wake      chan struct{}
+	wakeSub   chan struct{}
 	now       func() time.Time
 	watchers  map[chan struct{}]bool
 }
@@ -74,8 +78,10 @@ func New(dir string, cfg *config.Store, t Telegram) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Engine{cfg: cfg, db: db, tg: t, Fetch: source.Fetch, live: map[string]qbit.Torrent{}, siteErr: map[string]string{},
-		locks: map[string]*sync.Mutex{}, wake: make(chan struct{}, 1), now: time.Now, watchers: map[chan struct{}]bool{}}, nil
+	e := &Engine{cfg: cfg, db: db, tg: t, Fetch: source.Fetch, live: map[string]qbit.Torrent{}, siteErr: map[string]string{},
+		locks: map[string]*sync.Mutex{}, wake: make(chan struct{}, 1), wakeSub: make(chan struct{}, 1), now: time.Now, watchers: map[chan struct{}]bool{}}
+	e.Chat = openChat(dir, e)
+	return e, nil
 }
 
 // QB 返回按当前设置建立的 qBittorrent 客户端。
@@ -153,7 +159,7 @@ func (e *Engine) notify(show, text string) {
 			}
 		}
 		if c.Webhook != "" {
-			if err := netx.PostJSON(ctx, c.Webhook, nil, map[string]string{"title": "追番助手", "text": msg, "content": msg}, nil); err != nil {
+			if err := netx.PostJSON(ctx, c.Webhook, nil, map[string]string{"title": "AY-Anime", "text": msg, "content": msg}, nil); err != nil {
 				log.Printf("Webhook 通知失败：%v", err)
 			}
 		}
@@ -187,7 +193,7 @@ func (e *Engine) Run(ctx context.Context) {
 	}
 	loop(20*time.Second, e.wake, e.checkDue)
 	loop(8*time.Second, nil, e.Monitor)
-	loop(30*time.Second, nil, e.subtitlesDue)
+	loop(30*time.Second, e.wakeSub, e.subtitlesDue)
 	wg.Wait()
 }
 
@@ -805,5 +811,5 @@ func (e *Engine) Remove(ctx context.Context, id string, files bool) error {
 // LLM 返回按当前设置建立的模型客户端。
 func (e *Engine) LLM() llm.Client {
 	c := e.cfg.Get().LLM
-	return llm.Client{Kind: c.Kind, BaseURL: c.BaseURL, Key: string(c.Key), Model: c.Model}
+	return llm.Client{Kind: c.Kind, BaseURL: c.BaseURL, Key: string(c.Key), Model: c.Model, Vision: c.Vision}
 }

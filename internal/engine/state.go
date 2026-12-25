@@ -49,6 +49,16 @@ type Sub struct {
 	Tries   int       `json:"tries"`
 	Next    time.Time `json:"next"`
 	Skip    []string  `json:"skip"` // 用户否决过的字幕
+	Key     string    `json:"key"`  // 用的是哪个来源，见 SubSource.Key
+	Redo    bool      `json:"redo"` // 要按新的选择重新配；完成前旧字幕继续用
+	Temp    string    `json:"temp"` // 不为空时：指定的来源还没有这一集，现在这份是临时顶上的
+}
+
+// Inside 是视频里的一条中文字幕轨。
+type Inside struct {
+	Name   string `json:"name"`
+	Lang   string `json:"lang"`
+	Format string `json:"format"`
 }
 
 // Ep 是一集。
@@ -72,6 +82,8 @@ type Ep struct {
 	Progress  float64      `json:"progress"`
 	Old       *Old         `json:"old,omitempty"` // 新文件下完后要删除的旧版本
 	Sub       Sub          `json:"sub"`
+	SubPick   string       `json:"subPick"` // 单独给这一集指定的字幕来源；auto 表示自动，空表示跟随整部番
+	Inside    []Inside     `json:"inside"`
 }
 
 // Old 是等待被替换的旧版本。
@@ -121,6 +133,12 @@ type Show struct {
 	Learned   []string        `json:"learned"` // 从发布标题里学到的罗马音
 	Bad       []string        `json:"bad"`     // 没有人做种的任务
 	SubjectAt time.Time       `json:"subjectAt"`
+
+	SubPick  string              `json:"subPick"` // 用户指定的字幕来源，空表示自动
+	Subs     []SubSource         `json:"subs"`
+	SubsAt   time.Time           `json:"subsAt"`
+	SubsNote string              `json:"subsNote"`
+	SubAI    map[string]SubGuess `json:"subAI"`
 }
 
 // Sorted 按集数排序。

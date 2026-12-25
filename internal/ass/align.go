@@ -3,6 +3,7 @@ package ass
 import (
 	"math"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -70,4 +71,27 @@ func abs(n int) int {
 		return -n
 	}
 	return n
+}
+
+// Line 是一句对白，用于预览和对比。
+type Line struct {
+	At   time.Duration
+	Text string
+}
+
+// Lines 按时间列出全部对白，不含招牌和特效。
+func (f *File) Lines() []Line {
+	var out []Line
+	for _, e := range f.Events {
+		if e.Comment || drawing(e.Text) || isSign(e) {
+			continue
+		}
+		t := strings.TrimSpace(plain(e.Text))
+		if t == "" || len(out) > 0 && out[len(out)-1].Text == t && e.Start-out[len(out)-1].At < 2*time.Second {
+			continue
+		}
+		out = append(out, Line{e.Start, t})
+	}
+	sort.SliceStable(out, func(a, b int) bool { return out[a].At < out[b].At })
+	return out
 }

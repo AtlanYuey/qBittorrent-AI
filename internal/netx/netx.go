@@ -19,7 +19,7 @@ import (
 	"golang.org/x/net/proxy"
 )
 
-const UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ZhuiFan/1.0"
+const UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AY-Anime/2.0"
 
 var (
 	current  atomic.Pointer[url.URL]
@@ -96,10 +96,8 @@ func local(host string) bool {
 	return ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast())
 }
 
-// Client 访问外网（会走代理）。
-var Client = &http.Client{
-	Timeout: 40 * time.Second,
-	Transport: &http.Transport{
+func transport(wait time.Duration) *http.Transport {
+	return &http.Transport{
 		Proxy: func(r *http.Request) (*url.URL, error) {
 			if local(r.URL.Hostname()) {
 				return nil, nil
@@ -108,12 +106,19 @@ var Client = &http.Client{
 		},
 		DialContext:           (&net.Dialer{Timeout: 12 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		TLSHandshakeTimeout:   12 * time.Second,
-		ResponseHeaderTimeout: 30 * time.Second,
+		ResponseHeaderTimeout: wait,
 		IdleConnTimeout:       60 * time.Second,
 		MaxIdleConnsPerHost:   4,
 		ForceAttemptHTTP2:     true,
-	},
+	}
 }
+
+var (
+	// Client 访问外网（会走代理）。
+	Client = &http.Client{Timeout: 40 * time.Second, Transport: transport(30 * time.Second)}
+	// Slow 给回答很慢的服务用（AI 边想边说），总时长由 ctx 控制。
+	Slow = &http.Client{Transport: transport(3 * time.Minute)}
+)
 
 // Get 请求一个地址，5xx 和网络错误会重试两次。
 func Get(ctx context.Context, u string) ([]byte, error) {
@@ -146,12 +151,12 @@ func once(ctx context.Context, u string) (body []byte, retry bool, err error) {
 	req.Header.Set("User-Agent", UserAgent)
 	resp, err := Client.Do(req)
 	if err != nil {
-		return nil, ctx.Err() == nil, friendly(req.URL.Host, err)
+		return nil, ctx.Err() == nil, Friendly(req.URL.Host, err)
 	}
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
 	if err != nil {
-		return nil, true, friendly(req.URL.Host, err)
+		return nil, true, Friendly(req.URL.Host, err)
 	}
 	if resp.StatusCode/100 != 2 {
 		return nil, resp.StatusCode >= 500 || resp.StatusCode == 429, &StatusError{req.URL.Host, resp.StatusCode}
@@ -167,7 +172,8 @@ type StatusError struct {
 
 func (e *StatusError) Error() string { return fmt.Sprintf("%s 返回 HTTP %d", e.Host, e.Code) }
 
-func friendly(host string, err error) error {
+// Friendly 把网络错误变成好懂的说法。
+func Friendly(host string, err error) error {
 	var ne net.Error
 	if errors.As(err, &ne) && ne.Timeout() {
 		return fmt.Errorf("连接 %s 超时，请检查网络或代理", host)
@@ -208,7 +214,7 @@ func PostJSON(ctx context.Context, u string, header map[string]string, in, out a
 	}
 	resp, err := Client.Do(req)
 	if err != nil {
-		return friendly(req.URL.Host, err)
+		return Friendly(req.URL.Host, err)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))

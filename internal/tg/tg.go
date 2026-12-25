@@ -193,7 +193,7 @@ func (m *Manager) run(ctx context.Context, id int, hash string) error {
 		SessionStorage: storage{m.path},
 		UpdateHandler:  disp,
 		Resolver:       dcs.Plain(dcs.PlainOptions{Dial: netx.DialContext}),
-		Device:         telegram.DeviceConfig{DeviceModel: "追番助手", SystemVersion: "Windows", AppVersion: "1.0", LangCode: "zh", SystemLangCode: "zh-CN"},
+		Device:         telegram.DeviceConfig{DeviceModel: "AY-Anime", SystemVersion: "Windows", AppVersion: "2.0", LangCode: "zh", SystemLangCode: "zh-CN"},
 	})
 	return client.Run(ctx, func(ctx context.Context) error {
 		s, err := client.Auth().Status(ctx)

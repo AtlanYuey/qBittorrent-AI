@@ -424,7 +424,7 @@ func (f *File) del(key string) {
 // Bytes 输出带 BOM 的 UTF-8 ASS。
 func (f *File) Bytes() []byte {
 	var b bytes.Buffer
-	b.WriteString("\ufeff[Script Info]\r\n; 由追番助手处理\r\n")
+	b.WriteString("\ufeff[Script Info]\r\n; 由 AY-Anime 处理\r\n")
 	if f.get("ScriptType") == "" {
 		f.set("ScriptType", "v4.00+")
 	}

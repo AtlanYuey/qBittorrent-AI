@@ -1,8 +1,9 @@
-// 追番助手：自动找源、下载、配字幕的 Windows 程序。
+// AY-Anime 的后台程序：自动找源、下载、配字幕，并给界面程序提供接口。
 package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -25,34 +26,45 @@ import (
 var version = "dev"
 
 func main() {
-	tray := flag.Bool("tray", false, "启动后只显示托盘图标")
+	tray := flag.Bool("tray", false, "启动后不打开界面")
 	data := flag.String("data", "", "数据文件夹")
 	port := flag.Int("port", 0, "临时使用的端口")
 	flag.Parse()
 	if err := run(*tray, *data, *port); err != nil {
 		log.Print(err)
-		desktop.Alert("追番助手无法启动：\n\n" + err.Error())
+		desktop.Alert("AY-Anime 无法启动：\n\n" + err.Error())
 		os.Exit(1)
 	}
 }
 
 func run(tray bool, dir string, port int) error {
 	if !desktop.First() {
+		if !tray {
+			desktop.OpenUI()
+		}
 		return nil
 	}
+	if desktop.OldRunning() {
+		return errors.New("旧版“追番助手”还在运行，请先在右下角托盘里把它退出")
+	}
+	moved := false
 	if dir == "" {
 		base, err := os.UserConfigDir()
 		if err != nil {
 			return err
 		}
-		dir = filepath.Join(base, "ZhuiFan")
+		dir = filepath.Join(base, "AY-Anime")
+		if moved, err = migrate(filepath.Join(base, "ZhuiFan"), dir); err != nil {
+			return fmt.Errorf("搬移旧版数据失败：%w", err)
+		}
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	closeLog := logTo(filepath.Join(dir, "zhuifan.log"))
+	closeLog := logTo(filepath.Join(dir, "ay-anime.log"))
 	defer closeLog()
-	log.Printf("追番助手 %s 启动", version)
+	log.Printf("AY-Anime %s 启动", version)
+	desktop.TakeOverAutostart()
 
 	cfg, err := config.Open(dir)
 	if err != nil {
@@ -74,6 +86,9 @@ func run(tray bool, dir string, port int) error {
 	if err != nil {
 		return err
 	}
+	if moved {
+		e.Log("good", "", "已从“追番助手”升级到 AY-Anime，在追的番、设置和登录都已保留")
+	}
 	e.StartQB = func() bool { return local(cfg.Get().QB.URL) && desktop.StartQB() }
 	s := web.New(dir, cfg, e, t)
 	s.Version = version
@@ -90,7 +105,10 @@ func run(tray bool, dir string, port int) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { e.Run(ctx); close(done) }()
-	desktop.Run(desktop.App{URL: s.LocalURL, Tray: tray, DataDir: dir, CheckNow: func() { e.CheckNow("") }})
+	if !tray {
+		desktop.OpenUI()
+	}
+	desktop.Run(desktop.App{DataDir: dir, CheckNow: func() { e.CheckNow("") }})
 	cancel()
 	select {
 	case <-done:

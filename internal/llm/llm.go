@@ -2,10 +2,16 @@
 package llm
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -16,28 +22,34 @@ import (
 )
 
 // Client 是一个已配置的模型。
-type Client struct{ Kind, BaseURL, Key, Model string }
+type Client struct {
+	Kind, BaseURL, Key, Model string
+	Vision                    bool // 能不能看图
+}
+
+// Turn 是对话里的一句。Images 是 JPEG 数据。
+type Turn struct {
+	User   bool
+	Text   string
+	Images [][]byte
+}
 
 // Enabled 表示已配置。
 func (c Client) Enabled() bool { return c.Kind != "" && (c.Key != "" || c.BaseURL != "") }
 
 // JSON 让模型按 schema 返回 JSON，并解析到 out。
 func (c Client) JSON(ctx context.Context, system, user string, schema map[string]any, out any) error {
-	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	var text string
-	var err error
-	switch c.Kind {
-	case "claude":
-		text, err = c.claude(ctx, system, user, schema)
-	case "openai":
-		text, err = c.openai(ctx, system, user, schema)
-	default:
-		return errors.New("还没有配置 AI")
-	}
+	text, err := c.Talk(ctx, system, []Turn{{User: true, Text: user}}, schema, nil)
 	if err != nil {
 		return err
 	}
+	return Decode(text, out)
+}
+
+// Decode 从模型的回答里取出 JSON。
+func Decode(text string, out any) error {
 	i, j := strings.Index(text, "{"), strings.LastIndex(text, "}")
 	if i < 0 || j < i {
 		return errors.New("AI 返回的内容不是 JSON")
@@ -48,119 +60,339 @@ func (c Client) JSON(ctx context.Context, system, user string, schema map[string
 	return nil
 }
 
-func (c Client) claude(ctx context.Context, system, user string, schema map[string]any) (string, error) {
-	opts := []option.RequestOption{option.WithAPIKey(c.Key), option.WithHTTPClient(netx.Client)}
-	if c.BaseURL != "" {
-		opts = append(opts, option.WithBaseURL(c.BaseURL))
+// Talk 发送对话并返回完整回答。schema 不为空时要求回答是符合它的 JSON；onText 会随着回答变长反复收到目前为止的全文。
+func (c Client) Talk(ctx context.Context, system string, turns []Turn, schema map[string]any, onText func(string)) (string, error) {
+	if onText == nil {
+		onText = func(string) {}
 	}
+	switch c.Kind {
+	case "claude":
+		return c.claude(ctx, system, turns, schema, onText)
+	case "openai":
+		return c.openai(ctx, system, turns, schema, onText)
+	}
+	return "", errors.New("还没有配置 AI")
+}
+
+func (c Client) sdk() anthropic.Client {
+	opts := []option.RequestOption{option.WithAPIKey(c.Key), option.WithHTTPClient(netx.Slow)}
+	if c.BaseURL != "" {
+		opts = append(opts, option.WithBaseURL(strings.TrimSuffix(strings.TrimRight(c.BaseURL, "/"), "/v1")))
+	}
+	return anthropic.NewClient(opts...)
+}
+
+func claudeErr(err error, model string) error {
+	var e *anthropic.Error
+	if errors.As(err, &e) {
+		return statusErr(e.StatusCode, model, "")
+	}
+	return netx.Friendly("AI 服务", err)
+}
+
+func statusErr(code int, model, detail string) error {
+	low := strings.ToLower(detail)
+	switch {
+	case code == 401 || code == 403:
+		return errors.New("AI 密钥无效，或者没有这个模型的权限")
+	case code == 402 || strings.Contains(low, "insufficient") || strings.Contains(low, "balance"):
+		return errors.New("AI 账户余额不足")
+	case code == 404 && model != "":
+		return fmt.Errorf("找不到模型 %s，请在设置里换一个", model)
+	case code == 413:
+		return errors.New("图片太大，AI 服务不接收")
+	case code == 429:
+		return errors.New("AI 请求太频繁或额度用完了，请稍后再试")
+	case code >= 500:
+		return fmt.Errorf("AI 服务暂时出错（HTTP %d），请稍后再试", code)
+	}
+	if detail = strings.TrimSpace(detail); detail != "" {
+		if r := []rune(detail); len(r) > 160 {
+			detail = string(r[:160]) + "…"
+		}
+		return fmt.Errorf("AI 返回 HTTP %d：%s", code, detail)
+	}
+	return fmt.Errorf("AI 返回 HTTP %d", code)
+}
+
+func (c Client) claude(ctx context.Context, system string, turns []Turn, schema map[string]any, onText func(string)) (string, error) {
 	model := c.Model
 	if model == "" {
 		model = "claude-opus-5-6"
 	}
-	cl := anthropic.NewClient(opts...)
-	r, err := cl.Messages.New(ctx, anthropic.MessageNewParams{
-		Model:     model,
-		MaxTokens: 8000,
-		System:    []anthropic.TextBlockParam{{Text: system}},
-		Messages:  []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(user))},
-		OutputConfig: anthropic.OutputConfigParam{
-			Format: anthropic.JSONOutputFormatParam{Schema: schema},
-		},
-	})
-	if err != nil {
-		var e *anthropic.Error
-		if errors.As(err, &e) {
-			switch e.StatusCode {
-			case 401, 403:
-				return "", errors.New("AI 密钥无效或没有权限")
-			case 404:
-				return "", fmt.Errorf("找不到模型 %s", model)
-			case 429:
-				return "", errors.New("AI 请求太频繁或余额不足")
-			}
-			return "", fmt.Errorf("AI 返回 HTTP %d", e.StatusCode)
+	var msgs []anthropic.MessageParam
+	for _, t := range turns {
+		if !t.User {
+			msgs = append(msgs, anthropic.NewAssistantMessage(anthropic.NewTextBlock(t.Text)))
+			continue
 		}
-		return "", fmt.Errorf("连接 AI 失败：%w", err)
+		var b []anthropic.ContentBlockParamUnion
+		for _, im := range t.Images {
+			b = append(b, anthropic.NewImageBlockBase64("image/jpeg", base64.StdEncoding.EncodeToString(im)))
+		}
+		msgs = append(msgs, anthropic.NewUserMessage(append(b, anthropic.NewTextBlock(t.Text))...))
 	}
-	if s := string(r.StopReason); s != "end_turn" {
+	p := anthropic.MessageNewParams{Model: model, MaxTokens: 16000, System: []anthropic.TextBlockParam{{Text: system}}, Messages: msgs}
+	if schema != nil {
+		p.OutputConfig = anthropic.OutputConfigParam{Format: anthropic.JSONOutputFormatParam{Schema: schema}}
+	}
+	cl := c.sdk()
+	st := cl.Messages.NewStreaming(ctx, p)
+	defer st.Close()
+	var full anthropic.Message
+	var text strings.Builder
+	for st.Next() {
+		ev := st.Current()
+		if err := full.Accumulate(ev); err != nil {
+			return "", fmt.Errorf("AI 的回答无法解析：%w", err)
+		}
+		if d, ok := ev.AsAny().(anthropic.ContentBlockDeltaEvent); ok {
+			if x, ok := d.Delta.AsAny().(anthropic.TextDelta); ok && x.Text != "" {
+				text.WriteString(x.Text)
+				onText(text.String())
+			}
+		}
+	}
+	if err := st.Err(); err != nil {
+		return "", claudeErr(err, model)
+	}
+	switch s := string(full.StopReason); s {
+	case "end_turn", "stop_sequence":
+	case "refusal":
+		return "", errors.New("AI 拒绝了这个请求，换个说法或换一张图试试")
+	case "max_tokens":
+		return "", errors.New("内容太多，AI 没能一次说完，请分几次发")
+	default:
 		return "", fmt.Errorf("AI 没有给出完整回答（%s）", s)
 	}
-	for _, b := range r.Content {
-		if t, ok := b.AsAny().(anthropic.TextBlock); ok {
-			return t.Text, nil
-		}
-	}
-	return "", errors.New("AI 没有返回内容")
-}
-
-// openai 兼容 DeepSeek、通义、Ollama 等采用同一格式的服务。
-func (c Client) openai(ctx context.Context, system, user string, schema map[string]any) (string, error) {
-	base := strings.TrimRight(c.BaseURL, "/")
-	if base == "" {
-		return "", errors.New("请填写 AI 接口地址")
-	}
-	if c.Model == "" {
-		return "", errors.New("请填写模型名")
-	}
-	sb, _ := json.Marshal(schema)
-	h := map[string]string{}
-	if c.Key != "" {
-		h["Authorization"] = "Bearer " + c.Key
-	}
-	var r struct {
-		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	err := netx.PostJSON(ctx, base+"/chat/completions", h, map[string]any{
-		"model": c.Model,
-		"messages": []map[string]string{
-			{"role": "system", "content": system + "\n只输出一个 JSON 对象，符合这个 JSON Schema：" + string(sb)},
-			{"role": "user", "content": user},
-		},
-		"response_format": map[string]string{"type": "json_object"},
-	}, &r)
-	if err != nil {
-		return "", err
-	}
-	if len(r.Choices) == 0 {
+	if text.Len() == 0 {
 		return "", errors.New("AI 没有返回内容")
 	}
-	return r.Choices[0].Message.Content, nil
+	return text.String(), nil
 }
 
-func object(props map[string]any) map[string]any {
-	var req []string
-	for k := range props {
-		req = append(req, k)
+var reThink = regexp.MustCompile(`(?s)<think>.*?(</think>|$)`)
+
+// openai 兼容绝大多数服务商采用的同一种格式。
+func (c Client) openai(ctx context.Context, system string, turns []Turn, schema map[string]any, onText func(string)) (string, error) {
+	base := strings.TrimRight(c.BaseURL, "/")
+	if base == "" {
+		return "", errors.New("还没有选 AI 服务商")
+	}
+	if c.Model == "" {
+		return "", errors.New("还没有选 AI 模型")
+	}
+	if schema != nil {
+		sb, _ := json.Marshal(schema)
+		system += "\n只输出一个 JSON 对象，不要写其他内容，符合这个 JSON Schema：" + string(sb)
+	}
+	msgs := []map[string]any{{"role": "system", "content": system}}
+	for _, t := range turns {
+		role := "assistant"
+		if t.User {
+			role = "user"
+		}
+		if len(t.Images) == 0 {
+			msgs = append(msgs, map[string]any{"role": role, "content": t.Text})
+			continue
+		}
+		var parts []map[string]any
+		for _, im := range t.Images {
+			parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]string{"url": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(im)}})
+		}
+		msgs = append(msgs, map[string]any{"role": role, "content": append(parts, map[string]any{"type": "text", "text": t.Text})})
+	}
+	body := map[string]any{"model": c.Model, "messages": msgs, "stream": true}
+	if schema != nil {
+		body["response_format"] = map[string]string{"type": "json_object"}
+	}
+	text, code, err := c.stream(ctx, base+"/chat/completions", body, onText)
+	// 有的服务不认识 JSON 模式，去掉再试一次；提示词里已经写明了格式。
+	if (code == 400 || code == 422) && schema != nil {
+		delete(body, "response_format")
+		if t, _, e := c.stream(ctx, base+"/chat/completions", body, onText); e == nil {
+			return t, nil
+		}
+	}
+	return text, err
+}
+
+func (c Client) auth(r *http.Request) {
+	r.Header.Set("User-Agent", netx.UserAgent)
+	if c.Kind == "claude" {
+		r.Header.Set("x-api-key", c.Key)
+		r.Header.Set("anthropic-version", "2023-06-01")
+	} else if c.Key != "" {
+		r.Header.Set("Authorization", "Bearer "+c.Key)
+	}
+}
+
+func (c Client) stream(ctx context.Context, u string, body map[string]any, onText func(string)) (string, int, error) {
+	b, err := json.Marshal(body)
+	if err != nil {
+		return "", 0, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(b))
+	if err != nil {
+		return "", 0, errors.New("AI 接口地址不对")
+	}
+	c.auth(req)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := netx.Slow.Do(req)
+	if err != nil {
+		if ctx.Err() == context.Canceled {
+			return "", 0, ctx.Err()
+		}
+		return "", 0, netx.Friendly(req.URL.Host, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		d, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		return "", resp.StatusCode, statusErr(resp.StatusCode, c.Model, errText(d))
+	}
+	type chunk struct {
+		Choices []struct {
+			Delta, Message struct {
+				Content string `json:"content"`
+			}
+			FinishReason string `json:"finish_reason"`
+		} `json:"choices"`
+		Error json.RawMessage `json:"error"`
+	}
+	var all strings.Builder
+	finish := ""
+	take := func(raw []byte) error {
+		var x chunk
+		if json.Unmarshal(raw, &x) != nil {
+			return nil
+		}
+		if len(x.Error) > 0 && string(x.Error) != "null" {
+			return errors.New("AI 返回错误：" + errText(raw))
+		}
+		for _, ch := range x.Choices {
+			if ch.FinishReason != "" {
+				finish = ch.FinishReason
+			}
+			if t := ch.Delta.Content + ch.Message.Content; t != "" {
+				all.WriteString(t)
+				onText(strings.TrimSpace(reThink.ReplaceAllString(all.String(), "")))
+			}
+		}
+		return nil
+	}
+	if strings.Contains(resp.Header.Get("Content-Type"), "json") { // 不支持逐字返回的服务
+		d, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+		if err != nil {
+			return "", 0, netx.Friendly(req.URL.Host, err)
+		}
+		if err := take(d); err != nil {
+			return "", 0, err
+		}
+	} else {
+		sc := bufio.NewScanner(resp.Body)
+		sc.Buffer(make([]byte, 64<<10), 4<<20)
+		for sc.Scan() {
+			d, ok := bytes.CutPrefix(sc.Bytes(), []byte("data:"))
+			if !ok {
+				continue
+			}
+			if d = bytes.TrimSpace(d); string(d) == "[DONE]" {
+				break
+			}
+			if err := take(d); err != nil {
+				return "", 0, err
+			}
+		}
+		if err := sc.Err(); err != nil {
+			if ctx.Err() == context.Canceled {
+				return "", 0, ctx.Err()
+			}
+			return "", 0, netx.Friendly(req.URL.Host, err)
+		}
+	}
+	text := strings.TrimSpace(reThink.ReplaceAllString(all.String(), ""))
+	switch {
+	case finish == "length":
+		return "", 0, errors.New("内容太多，AI 没能一次说完，请分几次发，或换一个模型")
+	case finish == "content_filter" && text == "":
+		return "", 0, errors.New("AI 拒绝了这个请求，换个说法或换一张图试试")
+	case text == "":
+		return "", 0, errors.New("AI 没有返回内容")
+	}
+	return text, 0, nil
+}
+
+// errText 从错误回复里取出人能看懂的那句话。
+func errText(b []byte) string {
+	var x struct {
+		Error   any    `json:"error"`
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(b, &x) == nil {
+		switch v := x.Error.(type) {
+		case string:
+			return v
+		case map[string]any:
+			if m, ok := v["message"].(string); ok {
+				return m
+			}
+		}
+		if x.Message != "" {
+			return x.Message
+		}
+	}
+	if bytes.HasPrefix(bytes.TrimSpace(b), []byte("<")) {
+		return ""
+	}
+	return string(b)
+}
+
+// Partial 从还没写完的 JSON 里取出 key 对应的字符串，用来边收边显示。
+func Partial(text, key string) string {
+	i := strings.Index(text, `"`+key+`"`)
+	if i < 0 {
+		return ""
+	}
+	s := strings.TrimLeft(text[i+len(key)+2:], " \t\r\n:")
+	if !strings.HasPrefix(s, `"`) {
+		return ""
+	}
+	end := len(s)
+	for j := 1; j < len(s); j++ {
+		if s[j] == '\\' {
+			j++
+		} else if s[j] == '"' {
+			end = j
+			break
+		}
+	}
+	s = s[1:end]
+	// 末尾可能停在转义符中间，往回退到能解析为止。
+	for cut := 0; cut <= 12 && cut <= len(s); cut++ {
+		var out string
+		if json.Unmarshal([]byte(`"`+strings.ToValidUTF8(s[:len(s)-cut], "")+`"`), &out) == nil {
+			return strings.TrimRight(out, "\ufffd")
+		}
+	}
+	return ""
+}
+
+// Object 生成一个所有字段都必填的 JSON Schema 对象。
+func Object(props map[string]any, order ...string) map[string]any {
+	req := order
+	if len(req) == 0 {
+		for k := range props {
+			req = append(req, k)
+		}
 	}
 	return map[string]any{"type": "object", "properties": props, "required": req, "additionalProperties": false}
 }
 
-var str = map[string]any{"type": "string"}
+// Array 生成数组的 Schema。
+func Array(item any) map[string]any { return map[string]any{"type": "array", "items": item} }
 
-// Intent 是对一句话的理解。
-type Intent struct {
-	Action string `json:"action"` // add、status、switch、pause、resume、check、subtitle、other
-	Title  string `json:"title"`
-	Source string `json:"source"`
-	Reply  string `json:"reply"`
-}
-
-// Understand 理解用户的一句话。
-func (c Client) Understand(ctx context.Context, text string, shows []string) (Intent, error) {
-	var in Intent
-	err := c.JSON(ctx, `你是追番助手的指令解析器。把用户的话归为一种动作：
-add=想追一部新番；status=问某部或全部番的进度；switch=给在追的番换来源或字幕组；pause=暂停；resume=继续；check=立刻检查更新；subtitle=重新找字幕；other=其他。
-title 填番名：在追列表里有的用列表里的原名，没有的填你认为的正式中文名，没提到就留空。
-source 只在 switch 时填用户想要的来源或组名（如 CR、B-Global、Baha、桜都字幕组）。
-reply 只在 other 时用一句中文回答或反问，其他动作留空。`,
-		"在追列表："+strings.Join(shows, "、")+"\n用户说："+text,
-		object(map[string]any{"action": map[string]any{"type": "string", "enum": []string{"add", "status", "switch", "pause", "resume", "check", "subtitle", "other"}}, "title": str, "source": str, "reply": str}), &in)
-	return in, err
-}
+// Str 是字符串的 Schema。
+var Str = map[string]any{"type": "string"}
 
 // Names 让模型给出一部番可能的其他写法，用于搜不到时再试。
 func (c Client) Names(ctx context.Context, name string) ([]string, error) {
@@ -168,7 +400,7 @@ func (c Client) Names(ctx context.Context, name string) ([]string, error) {
 		Names []string `json:"names"`
 	}
 	err := c.JSON(ctx, "用户给出一部动画的名字，可能是俗称、错字或简称。列出最多 5 个它的正式名称写法（简体中文、日文原名、罗马音），最可能的放前面。不认识就返回空数组。",
-		name, object(map[string]any{"names": map[string]any{"type": "array", "items": str}}), &r)
+		name, Object(map[string]any{"names": Array(Str)}), &r)
 	return r.Names, err
 }
 
@@ -178,7 +410,7 @@ func (c Client) SameShow(ctx context.Context, names, titles []string) (string, e
 		Title string `json:"title"`
 	}
 	err := c.JSON(ctx, "同一部动画在不同平台的中文译名可能不同。从候选标题里找出与给定动画是同一部、同一季的一个，原样返回；没有把握就返回空字符串。",
-		"动画："+strings.Join(names, " / ")+"\n候选：\n"+strings.Join(titles, "\n"), object(map[string]any{"title": str}), &r)
+		"动画："+strings.Join(names, " / ")+"\n候选：\n"+strings.Join(titles, "\n"), Object(map[string]any{"title": Str}), &r)
 	for _, t := range titles {
 		if t == r.Title {
 			return t, err
@@ -192,5 +424,5 @@ func (c Client) Ping(ctx context.Context) error {
 	var r struct {
 		OK bool `json:"ok"`
 	}
-	return c.JSON(ctx, "这是连接测试。", "请返回 ok=true", object(map[string]any{"ok": map[string]any{"type": "boolean"}}), &r)
+	return c.JSON(ctx, "这是连接测试。", "请返回 ok=true", Object(map[string]any{"ok": map[string]any{"type": "boolean"}}), &r)
 }

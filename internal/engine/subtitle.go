@@ -37,7 +37,8 @@ func (e *Engine) subtitlesDue(ctx context.Context) {
 				if x.State != EpDone {
 					continue
 				}
-				if x.Sub.State == SubNone || (x.Sub.State == SubWaiting && ready && !now.Before(x.Sub.Next)) {
+				due := ready && !now.Before(x.Sub.Next)
+				if x.Sub.State == SubNone || x.Sub.Redo || x.Sub.State == SubWaiting && due || x.Sub.Temp != "" && due {
 					jobs = append(jobs, job{id, x.N})
 				}
 			}
@@ -52,6 +53,7 @@ func (e *Engine) subtitlesDue(ctx context.Context) {
 			e.subtitle(ctx, j.id, j.n, false)
 		}()
 	}
+	e.scanDue(ctx)
 }
 
 func subPath(video, suffix string) string {
@@ -69,26 +71,25 @@ func (e *Engine) subtitle(ctx context.Context, id string, n float64, first bool)
 		return
 	}
 	c := e.cfg.Get()
-	done := func(s Sub, note string) {
+	set := func(s Sub, note string) {
 		s.Skip = x.Sub.Skip
+		again := x.Sub.State != SubNone && x.Sub.State != SubWaiting
 		e.editEp(id, n, func(x *Ep) { x.Sub = s })
 		if note != "" {
 			e.Log("good", sh.Name, "第 %s 集%s", EpLabel(n), note)
-			if e.now().Sub(x.Published) < 72*time.Hour { // 补旧集时不逐集打扰
+			if !again && e.now().Sub(x.Published) < 72*time.Hour { // 补旧集时不逐集打扰
 				e.notify(sh.Name, " 第 "+EpLabel(n)+" 集可以看了"+note)
 			}
 		}
 	}
 	if !c.Subtitle.Enabled {
-		done(Sub{State: SubOff}, "")
+		set(Sub{State: SubOff}, "")
 		return
 	}
 	if !exists(x.Video) {
-		done(Sub{State: SubFailed, Detail: "视频文件不在了"}, "")
+		set(Sub{State: SubFailed, Detail: "视频文件不在了"}, "")
 		return
 	}
-
-	// 1. 视频里自带的字幕轨。
 	var tracks []parsed
 	if strings.EqualFold(filepath.Ext(x.Video), ".mkv") {
 		l, err := mkv.Subtitles(x.Video)
@@ -97,66 +98,112 @@ func (e *Engine) subtitle(ctx context.Context, id string, n float64, first bool)
 		}
 		tracks = parseTracks(l)
 	}
+	e.noteInside(id, n, tracks)
 	chs, cht, ref := choose(tracks)
+
+	pick := x.SubPick
+	if pick == "" {
+		pick = sh.SubPick
+	}
+	if pick == "auto" {
+		pick = ""
+	}
+	temp := ""
+	var r *found
+	why := ""
+	if pick != "" {
+		if r, why = e.fromPick(ctx, sh, x, pick, chs, cht, ref); r == nil {
+			temp = why
+			if e.now().Sub(x.DoneAt) > 14*24*time.Hour && x.Sub.Tries > 6 {
+				temp = "" // 等了很久还是没有，就用自动选的
+			}
+			// 已经有字幕顶着：不用换，过一阵再看指定的来源出了没有。
+			if x.Sub.File != "" && exists(x.Sub.File) || x.Sub.State == SubHard {
+				now, tries := e.now(), x.Sub.Tries+1
+				e.editEp(id, n, func(x *Ep) {
+					x.Sub.Redo, x.Sub.Temp, x.Sub.Tries, x.Sub.Next = false, temp, tries, now.Add(subWait(tries))
+				})
+				return
+			}
+		}
+	}
+	if r == nil {
+		r, why = e.auto(ctx, sh, x, chs, cht, ref, c, first)
+	}
+	if r == nil {
+		if temp != "" {
+			why = temp
+		}
+		e.retrySub(id, x, why)
+		return
+	}
+	s := Sub{State: r.state, Key: r.key, From: r.name, Shift: r.shift, Checked: r.checked, Detail: r.detail, Temp: temp}
+	note := "，" + r.detail
+	if r.f != nil {
+		if err := e.write(x.Video, r.f, c); err != nil {
+			e.retrySub(id, x, "写字幕失败："+err.Error())
+			return
+		}
+		s.File = subPath(x.Video, c.Subtitle.Suffix)
+		note = "，已配好字幕（" + r.detail + "）"
+		if r.state == SubTelegram {
+			note = "，字幕来自 " + r.platform + "，" + r.detail
+		}
+	} else if x.Sub.File != "" {
+		_ = os.Remove(x.Sub.File) // 改用画面自带的字幕，外挂的就不需要了
+	}
+	if temp != "" {
+		s.Tries, s.Next = 1, e.now().Add(subWait(1))
+		note += "。" + temp + "，先用这份，出来后自动换上"
+	}
+	set(s, note)
+}
+
+// auto 按默认顺序选字幕：内封简体、画面自带、内封繁体转简体、Telegram。
+func (e *Engine) auto(ctx context.Context, sh *Show, x *Ep, chs, cht *parsed, ref []time.Duration, c config.Config, first bool) (*found, string) {
 	skip := func(k string) bool { return slices.Contains(x.Sub.Skip, k) }
 	if chs != nil && !skip("内封") {
-		if err := e.write(x.Video, chs.f, c); err != nil {
-			e.retrySub(id, x, "写字幕失败："+err.Error())
-			return
-		}
-		done(Sub{State: SubEmbedded, File: subPath(x.Video, c.Subtitle.Suffix), From: chs.label(), Checked: true, Detail: "取自视频内封简体字幕"}, "，已套用你的字幕样式")
-		return
+		return inside(chs, nil), ""
 	}
-	// 2. 画面自带中文：不需要也没法换。
 	if x.Info.SubForm == release.SubHard && (x.Info.CHS || x.Info.CHT) && len(x.Sub.Skip) == 0 {
-		d := "画面自带简体字幕，不能改样式"
-		if !x.Info.CHS {
-			d = "画面自带繁体字幕，不能改样式"
-		}
-		done(Sub{State: SubHard, Detail: d}, "，"+d)
-		return
+		return hardSub(x), ""
 	}
-	// 3. 只有繁体内封：转成简体。
 	if cht != nil && !skip("内封繁体") {
-		cht.f.Simplify()
-		if err := e.write(x.Video, cht.f, c); err != nil {
-			e.retrySub(id, x, "写字幕失败："+err.Error())
-			return
-		}
-		done(Sub{State: SubEmbedded, File: subPath(x.Video, c.Subtitle.Suffix), From: cht.label(), Checked: true, Detail: "取自视频内封繁体字幕，已转成简体"}, "，繁体字幕已转成简体并套用你的样式")
-		return
+		return inside(nil, cht), ""
 	}
-	// 4. Telegram。
 	if e.tg == nil || !e.tg.Ready() {
 		if first {
-			e.Log("warn", sh.Name, "第 %s 集没有中文字幕，登录 Telegram 后会自动补上", EpLabel(n))
+			e.Log("warn", sh.Name, "第 %s 集没有中文字幕，登录 Telegram 后会自动补上", EpLabel(x.N))
 		}
-		e.editEp(id, n, func(x *Ep) { x.Sub.State, x.Sub.Detail, x.Sub.Next = SubWaiting, "等待登录 Telegram", time.Time{} })
-		return
+		return nil, "等待登录 Telegram"
 	}
-	best, warn := e.fromTelegram(ctx, sh, x, ref, c)
-	if best == nil {
-		e.retrySub(id, x, warn)
-		return
-	}
-	if err := e.write(x.Video, best.f, c); err != nil {
-		e.retrySub(id, x, "写字幕失败："+err.Error())
-		return
-	}
-	done(Sub{State: SubTelegram, File: subPath(x.Video, c.Subtitle.Suffix), From: best.name, Shift: best.shift, Checked: best.checked, Detail: best.detail}, "，字幕来自 Telegram（"+best.platform+"），"+best.detail)
+	return e.fromTelegram(ctx, sh, x, ref, c)
+}
+
+func subWait(tries int) time.Duration {
+	return min(time.Duration(10*math.Pow(1.6, float64(min(tries, 12))))*time.Minute, 12*time.Hour)
 }
 
 // retrySub 过一阵再找，间隔逐渐拉长；三周后放弃。
 func (e *Engine) retrySub(id string, x *Ep, why string) {
 	now := e.now()
 	t := x.Sub.Tries + 1
-	wait := min(time.Duration(10*math.Pow(1.6, float64(min(t, 12))))*time.Minute, 12*time.Hour)
+	wait := subWait(t)
 	st := SubWaiting
+	if e.tg == nil || !e.tg.Ready() {
+		// 还没登录 Telegram 时不计时也不放弃，登录后马上就找。
+		e.editEp(id, x.N, func(x *Ep) {
+			x.Sub.State, x.Sub.Next, x.Sub.Detail, x.Sub.Redo, x.Sub.Temp = st, time.Time{}, why, false, ""
+		})
+		return
+	}
 	if !x.DoneAt.IsZero() && now.Sub(x.DoneAt) > 21*24*time.Hour {
 		st = SubFailed
 	}
 	sh := e.show(id)
-	e.editEp(id, x.N, func(x *Ep) { x.Sub.State, x.Sub.Tries, x.Sub.Next, x.Sub.Detail = st, t, now.Add(wait), why })
+	e.editEp(id, x.N, func(x *Ep) {
+		x.Sub.State, x.Sub.Tries, x.Sub.Next, x.Sub.Detail, x.Sub.Redo, x.Sub.Temp = st, t, now.Add(wait), why, false, ""
+	})
 	if t == 1 && sh != nil {
 		e.Log("info", sh.Name, "第 %s 集：%s，会定时再找", EpLabel(x.N), why)
 	}
@@ -239,8 +286,9 @@ func bilingual(p *parsed) bool {
 }
 
 type found struct {
-	f              *ass.File
+	f              *ass.File // 画面自带字幕时为空
 	name, platform string
+	key, state     string
 	shift          int
 	checked        bool
 	detail         string
@@ -248,12 +296,9 @@ type found struct {
 
 // fromTelegram 在字幕频道里找这一集，返回已对好时间轴的简体字幕。
 func (e *Engine) fromTelegram(ctx context.Context, sh *Show, x *Ep, ref []time.Duration, c config.Config) (*found, string) {
-	names := append([]string{sh.Name, sh.Subject.NameCN, sh.Subject.Name}, append(slices.Clone(sh.Subject.Aliases), sh.Learned...)...)
-	w := tg.Want{Names: names, Season: sh.Season, Episode: x.N, Sort: sortOf(sh.Subject, x.N)}
-	since := time.Time{}
-	if d := sh.Subject.Start(); !d.IsZero() {
-		since = d.Add(-3 * 24 * time.Hour)
-	}
+	w, since := tgWant(sh), subSince(sh)
+	names := w.Names
+	w.Episode, w.Sort = x.N, sortOf(sh.Subject, x.N)
 	files, err := e.tg.Find(ctx, c.Subtitle.Channels, w, tgQueries(names), since, x.Info.Source)
 	if err == nil && len(files) == 0 {
 		files = e.guessTitle(ctx, sh, x, w, since, c)
@@ -283,29 +328,13 @@ func (e *Engine) fromTelegram(ctx context.Context, sh *Show, x *Ep, ref []time.D
 		default:
 			continue
 		}
-		p := f.Parsed.Platform
+		id, p := tg.Platform(f.Parsed.Platform)
 		if p == "" {
-			p = "未注明平台"
+			id, p = "other", "未注明平台"
 		}
-		r := &found{f: s, name: f.Name, platform: p}
-		same := tg.Rank(f.Parsed, x.Info.Source) >= 100
-		d, match := ass.Offset(ref, s.Starts(), 3*time.Minute)
-		switch {
-		case match >= 0.35:
-			r.checked, r.detail = true, "时间轴已核对"
-			if d.Abs() > 120*time.Millisecond {
-				s.Shift(d)
-				r.shift = int(d.Milliseconds())
-				r.detail = fmt.Sprintf("时间轴已自动校准 %+.1f 秒", d.Seconds())
-			}
+		r := &found{f: s, name: f.Name, platform: p, key: subKey(id, f.Parsed.Lang), state: SubTelegram}
+		if alignSub(r, ref, tg.Rank(f.Parsed, x.Info.Source) >= 100) {
 			return r, ""
-		case same:
-			r.detail = "与视频同一来源，时间轴应当一致"
-			return r, ""
-		case len(ref) == 0:
-			r.detail = "视频内没有可对照的字幕，时间轴未核对"
-		default:
-			r.detail = "时间轴和视频内的字幕对不上，建议检查"
 		}
 		if backup == nil {
 			backup = r
@@ -446,6 +475,7 @@ func (e *Engine) OtherSub(ctx context.Context, id string, n float64) error {
 			x.Sub.Skip = append(x.Sub.Skip, key)
 		}
 		x.Sub.State, x.Sub.Tries, x.Sub.Next = SubNone, 0, time.Time{}
+		x.SubPick = "auto"
 	})
 	e.subtitle(ctx, id, n, false)
 	return nil

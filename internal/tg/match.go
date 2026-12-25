@@ -157,3 +157,69 @@ func Rank(n Name, videoSource string) int {
 
 // StripSeason 去掉番名里的季数。
 func StripSeason(s string) string { return strings.TrimSpace(reSeasonWord.ReplaceAllString(s, " ")) }
+
+// 平台的统一叫法。前面的是编号，用来归类；后面是显示名和文件名里可能的写法。
+var platforms = []struct {
+	id, name string
+	in       []string
+}{
+	{"bglobal", "B-Global（哔哩哔哩国际版）", []string{"bilibili", "bglobal", "bstation", "哔哩"}},
+	{"netflix", "Netflix（网飞）", []string{"netflix", "网飞", "奈飞"}},
+	{"cr", "Crunchyroll（CR）", []string{"crunchyroll"}},
+	{"youtube", "YouTube", []string{"youtube", "anione", "muse", "木棉花", "羚邦"}},
+	{"baha", "巴哈姆特动画疯", []string{"baha", "动画疯", "巴哈姆特"}},
+	{"disney", "Disney+", []string{"disney"}},
+	{"amazon", "Amazon Prime", []string{"amazon", "primevideo"}},
+	{"iqiyi", "爱奇艺国际版", []string{"iqiyi", "爱奇艺"}},
+	{"viu", "Viu", []string{"viu"}},
+	{"catchplay", "CatchPlay+", []string{"catchplay"}},
+	{"myvideo", "MyVideo", []string{"myvideo"}},
+	{"mewatch", "meWATCH", []string{"mewatch"}},
+	{"kktv", "KKTV", []string{"kktv"}}, {"linetv", "LINE TV", []string{"linetv"}}, {"friday", "friDay影音", []string{"friday"}},
+	{"hami", "Hami Video", []string{"hami"}}, {"hbo", "HBO Max", []string{"hbomax", "hbo"}}, {"wetv", "WeTV", []string{"wetv", "腾讯"}},
+	{"nowe", "Now E", []string{"nowe", "nowtv"}}, {"hoytv", "HOY TV", []string{"hoytv"}}, {"mytvsuper", "myTV SUPER", []string{"mytvsuper", "tvb"}},
+	{"ofiii", "ofiii 欧飞", []string{"ofiii"}}, {"hidive", "HIDIVE", []string{"hidive"}},
+}
+
+// Platform 把文件名里的平台写法归成统一的编号和显示名。
+func Platform(s string) (id, name string) {
+	k := zh.Key(s)
+	switch k {
+	case "":
+		return "", ""
+	case "cr":
+		k = "crunchyroll"
+	case "bg":
+		k = "bglobal"
+	case "nf":
+		k = "netflix"
+	}
+	for _, p := range platforms {
+		for _, x := range p.in {
+			if strings.Contains(k, x) {
+				return p.id, p.name
+			}
+		}
+	}
+	return k, strings.TrimSpace(s)
+}
+
+// MatchShow 判断文件是不是这部番的字幕，不限哪一集；返回它是本季第几集。toEp 把连续编号换成本季集数。
+func (w Want) MatchShow(n Name, toEp func(float64) float64) (float64, bool) {
+	if n.Episode < 0 || n.Ext != ".ass" && n.Ext != ".ssa" && n.Ext != ".srt" {
+		return 0, false
+	}
+	for _, ep := range []float64{n.Episode, toEp(n.Episode)} {
+		if ep <= 0 {
+			continue
+		}
+		w.Episode, w.Sort = ep, 0
+		if ep != n.Episode {
+			w.Sort = n.Episode
+		}
+		if w.Match(n) {
+			return ep, true
+		}
+	}
+	return 0, false
+}
