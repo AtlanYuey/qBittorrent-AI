@@ -10,8 +10,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: 单元测试
@@ -24,7 +24,7 @@ jobs:
         shell: bash
         run: ./build.sh 1.0.0
       - name: 上传安装包
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ZhuiFan-Setup
           path: dist/ZhuiFan-Setup-*.exe
@@ -33,7 +33,7 @@ jobs:
         run: ./installer/smoke.ps1
       - name: 上传截图和日志
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: smoke
           path: smoke/

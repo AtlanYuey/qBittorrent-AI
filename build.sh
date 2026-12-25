@@ -11,8 +11,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
   -ldflags "-s -w -H windowsgui -X main.version=$VERSION" -o dist/ZhuiFan.exe ./cmd/zhuifan
 MAKENSIS="$(command -v makensis || echo "/c/Program Files (x86)/NSIS/makensis.exe")"
 export MSYS2_ARG_CONV_EXCL='*'
-root="$PWD"
-if command -v cygpath >/dev/null; then root="$(cygpath -w "$PWD")"; fi
-"$MAKENSIS" -V2 "-DVERSION=$VERSION" "-DEXE=$root/dist/ZhuiFan.exe" "-DICON=$root/internal/desktop/icon.ico" \
-  "-DOUT=$root/dist/ZhuiFan-Setup-$VERSION.exe" installer/zhuifan.nsi
+win() { if command -v cygpath >/dev/null; then cygpath -w "$PWD/$1"; else echo "$PWD/$1"; fi; }
+"$MAKENSIS" -V2 "-DVERSION=$VERSION" "-DEXE=$(win dist/ZhuiFan.exe)" "-DICON=$(win internal/desktop/icon.ico)" \
+  "-DOUT=$(win "dist/ZhuiFan-Setup-$VERSION.exe")" installer/zhuifan.nsi
 ls -l dist
