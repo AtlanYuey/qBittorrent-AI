@@ -48,4 +48,11 @@ $env:QB_URL = '127.0.0.1:18080'; $env:QB_PASS = 'testpass'; $env:QB_DIR = "$PWD\
 go test -count=1 -v ./internal/qbit
 $a = $LASTEXITCODE
 go test -count=1 -v -run EndToEnd ./internal/engine
-if ($a -ne 0 -or $LASTEXITCODE -ne 0) { exit 1 }
+$b = $LASTEXITCODE
+Stop-Process -Name qbittorrent -Force
+Start-Sleep 2
+$env:QB_START = '1'
+go test -count=1 -v ./internal/desktop
+$c = $LASTEXITCODE
+Stop-Process -Name qbittorrent -Force -ErrorAction SilentlyContinue
+if ($a -ne 0 -or $b -ne 0 -or $c -ne 0) { exit 1 }

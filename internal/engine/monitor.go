@@ -64,9 +64,9 @@ func (e *Engine) noteQB(ctx context.Context, q *qbit.Client, err error) {
 	e.mu.Lock()
 	was, ver := e.qbErr, e.qbVer
 	e.qbErr = msg
-	tryStart := msg != "" && e.StartQB != nil && time.Since(e.started) > 10*time.Minute && strings.HasPrefix(msg, "连不上")
+	tryStart := msg != "" && e.StartQB != nil && time.Now().After(e.startQBAt) && strings.HasPrefix(msg, "连不上")
 	if tryStart {
-		e.started = time.Now()
+		e.startQBAt = time.Now().Add(10 * time.Minute)
 	}
 	e.mu.Unlock()
 	if tryStart && e.StartQB() {

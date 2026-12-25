@@ -54,18 +54,18 @@ type Engine struct {
 	// Fetch 查询资源站，测试时可替换。
 	Fetch func(ctx context.Context, q source.Query, enabled func(string) bool) ([]source.Item, map[string]error)
 
-	mu       sync.Mutex
-	qb       *qbit.Client
-	qbKey    string
-	live     map[string]qbit.Torrent
-	qbErr    string
-	qbVer    string
-	siteErr  map[string]string
-	locks    map[string]*sync.Mutex
-	started  time.Time // 上次尝试启动 qBittorrent
-	wake     chan struct{}
-	now      func() time.Time
-	watchers map[chan struct{}]bool
+	mu        sync.Mutex
+	qb        *qbit.Client
+	qbKey     string
+	live      map[string]qbit.Torrent
+	qbErr     string
+	qbVer     string
+	siteErr   map[string]string
+	locks     map[string]*sync.Mutex
+	startQBAt time.Time // 最早什么时候可以再次尝试启动 qBittorrent
+	wake      chan struct{}
+	now       func() time.Time
+	watchers  map[chan struct{}]bool
 }
 
 // New 创建引擎。
