@@ -181,16 +181,13 @@ func TestEndToEnd(t *testing.T) {
 	var mu sync.Mutex
 	var hashes []string
 	release := func(title string, at time.Time, files map[string][]byte, order ...string) string {
-		name := title
+		name := strings.ReplaceAll(title, " / ", "_")
 		if len(order) == 1 {
 			name = order[0]
 		}
 		body, h := torrent(srv.URL+"/announce", name, files, order)
 		dir := filepath.Join(seedDir, h)
 		base := dir
-		if len(order) > 1 {
-			base = filepath.Join(dir, name)
-		}
 		os.MkdirAll(base, 0o755)
 		for _, f := range order {
 			os.WriteFile(filepath.Join(base, f), files[f], 0o644)
