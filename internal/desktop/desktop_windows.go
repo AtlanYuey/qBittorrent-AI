@@ -49,6 +49,9 @@ var (
 	procIsIconic  = user32.NewProc("IsIconic")
 	procSendMsg   = user32.NewProc("SendMessageW")
 	procLoadImage = user32.NewProc("LoadImageW")
+	procSysParam  = user32.NewProc("SystemParametersInfoW")
+	procDPI       = user32.NewProc("GetDpiForSystem")
+	procSetPos    = user32.NewProc("SetWindowPos")
 	kernel32      = windows.NewLazySystemDLL("kernel32.dll")
 	procGetModule = kernel32.NewProc("GetModuleHandleW")
 
@@ -156,11 +159,12 @@ func (w *window) show() {
 
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
+	x, y, wd, ht := placement()
 	v := webview2.NewWithOptions(webview2.WebViewOptions{
 		AutoFocus: true,
 		DataPath:  filepath.Join(w.app.DataDir, "webview"),
 		WindowOptions: webview2.WindowOptions{
-			Title: title, Width: 1180, Height: 820, Center: true,
+			Title: title, Width: uint(wd), Height: uint(ht), Center: true,
 		},
 	})
 	if v == nil {
@@ -175,10 +179,28 @@ func (w *window) show() {
 	w.mu.Lock()
 	w.hwnd = h
 	w.mu.Unlock()
-	v.SetSize(1180, 820, webview2.HintNone)
+	procSetPos.Call(h, 0, uintptr(x), uintptr(y), uintptr(wd), uintptr(ht), 0x14) // 不改层级、不激活
 	v.Navigate(w.app.URL())
 	procSetFore.Call(h)
 	v.Run()
+}
+
+// placement 算出窗口的位置和大小：按缩放比例放大，但不超出任务栏以外的屏幕区域。
+func placement() (x, y, w, h int) {
+	dpi := 96
+	if procDPI.Find() == nil {
+		if r, _, _ := procDPI.Call(); r > 0 {
+			dpi = int(r)
+		}
+	}
+	w, h = 1180*dpi/96, 820*dpi/96
+	var area struct{ Left, Top, Right, Bottom int32 }
+	if r, _, _ := procSysParam.Call(0x30, 0, uintptr(unsafe.Pointer(&area)), 0); r == 0 || area.Right <= area.Left || area.Bottom <= area.Top {
+		return 0, 0, min(w, 1000), min(h, 700)
+	}
+	aw, ah := int(area.Right-area.Left), int(area.Bottom-area.Top)
+	w, h = min(w, aw), min(h, ah)
+	return int(area.Left) + (aw-w)/2, int(area.Top) + (ah-h)/2, w, h
 }
 
 func setIcon(h uintptr) {

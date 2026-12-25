@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -68,6 +69,26 @@ func ShowDir(tmpl string, s bangumi.Subject, name string, now time.Time) string 
 		parts = append(parts, SafeName(strings.ReplaceAll(p, "\x00", name)))
 	}
 	return filepath.Join(parts...)
+}
+
+// EpRanges 把一组集数写成区间：1、2、3、7 → 01-03、07。
+func EpRanges(eps []float64) string {
+	eps = slices.Clone(eps)
+	slices.Sort(eps)
+	var out []string
+	for i := 0; i < len(eps); {
+		j := i
+		for j+1 < len(eps) && eps[j+1] == eps[j]+1 {
+			j++
+		}
+		if j > i {
+			out = append(out, EpLabel(eps[i])+"-"+EpLabel(eps[j]))
+		} else {
+			out = append(out, EpLabel(eps[i]))
+		}
+		i = j + 1
+	}
+	return strings.Join(out, "、")
 }
 
 // EpLabel 把集数写成两位数：1 → 01，12.5 → 12.5。

@@ -41,6 +41,15 @@ function Shot($name) {
   [Convert]::ToBase64String($ms.ToArray()) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host $_ }
   Write-Host "SHOT-$name-END"
 }
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class Win { [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r); }
+'@
+$wr = New-Object Win+R
+[Win]::GetWindowRect($p.MainWindowHandle, [ref]$wr) | Out-Null
+$a = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+Check '窗口完整显示' ($wr.L -ge $a.Left -and $wr.T -ge $a.Top -and $wr.Rt -le $a.Right -and $wr.B -le $a.Bottom) "$($wr.L),$($wr.T)-$($wr.Rt),$($wr.B) / $a"
 Shot 'window'
 # 关闭窗口后应继续在后台运行，再次启动应重新显示窗口，而不是多开。
 $p.CloseMainWindow() | Out-Null

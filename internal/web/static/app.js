@@ -172,10 +172,10 @@ function drawShow() {
 function epRow(s, e, post) {
   const l = e.live, subText = { hard: "画面自带", embedded: "已套用样式", telegram: "已套用样式", manual: "已套用样式", waiting: "正在找", failed: "没找到", off: "已关闭" };
   const video = e.state === "downloading" ? [
-    h("div", {}, l ? `${Math.floor(l.progress * 100)}% · ${speed(l.speed)}` : "等待 qBittorrent", e.fallback && [" ", h("span.tag.amber", {}, "备用源")]),
+    h("div", {}, l ? `${Math.floor(l.progress * 100)}% · ${speed(l.speed)}` : "等待 qBittorrent", e.batch ? [" ", h("span.tag", {}, "合集")] : e.fallback && [" ", h("span.tag.amber", {}, "备用源")]),
     (() => { const i = h("i"); i.style.width = 100 * (l?.progress || 0) + "%"; return h("div.meter", {}, i); })(),
     h("div.small.soft", {}, l && size(l.size) + `，做种者 ${l.seeds}`)]
-    : e.state === "done" ? [h("div.cut", { title: e.file }, e.file), h("div.small.soft", {}, e.fallback && h("span.tag.amber", {}, "备用源"), l ? ` 做种中，分享率 ${l.ratio.toFixed(2)}` : "")]
+    : e.state === "done" ? [h("div.cut", { title: e.file }, e.file), h("div.small.soft", {}, e.batch ? h("span.tag", {}, "合集") : e.fallback && h("span.tag.amber", {}, "备用源"), l ? ` 做种中，分享率 ${l.ratio.toFixed(2)}` : "")]
     : h("div", { class: e.state === "error" ? "bad" : "soft" }, e.state === "future" ? describe(e).split("：")[1] : e.note || { waiting: "还没有资源", removed: "已在 qBittorrent 里删除" }[e.state]);
   const m = [];
   if (e.state === "done") {

@@ -37,3 +37,19 @@ jobs:
         with:
           name: smoke
           path: smoke/
+  e2e:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: 安装 ffmpeg
+        shell: pwsh
+        run: if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { choco install ffmpeg-shared -y --no-progress }
+      - name: 用 qBittorrent 增强版跑端到端测试
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./installer/e2e.ps1

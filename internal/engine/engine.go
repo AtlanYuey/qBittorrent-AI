@@ -330,6 +330,13 @@ func (e *Engine) Check(ctx context.Context, id string) {
 	sort.Float64s(order)
 	var waiting int
 	var qbErr error
+	name := sh.Name
+	batches := map[string][]float64{} // 合集标题 → 这次用到的集数，合并成一条动态
+	defer func() {
+		for title, eps := range batches {
+			e.Log("info", name, "第 %s 集从合集里下载：%s", EpRanges(eps), title)
+		}
+	}()
 	for _, n := range order {
 		cur := sh.Eps[EpKey(n)]
 		var ch *picker.Choice
@@ -380,6 +387,9 @@ func (e *Engine) Check(ctx context.Context, id string) {
 		if err := e.add(ctx, sh, n, ch, c); err != nil {
 			qbErr = err
 			break
+		}
+		if ch.Batch {
+			batches[ch.Item.Title] = append(batches[ch.Item.Title], n)
 		}
 		sh = e.show(id) // 合集会一次更新多集
 		if sh == nil {
@@ -629,7 +639,7 @@ func (e *Engine) add(ctx context.Context, sh *Show, n float64, ch *picker.Choice
 	case sh.Eps[EpKey(n)] != nil && sh.Eps[EpKey(n)].State == EpDone:
 		what = "主源已补上，下载后自动替换"
 	case ch.Batch:
-		what = "从合集里下载"
+		return nil // 由 check 合并成一条
 	case ch.Fallback:
 		what = "主源还没有，先用备用源"
 	}

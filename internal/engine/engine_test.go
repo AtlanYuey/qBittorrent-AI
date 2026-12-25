@@ -52,3 +52,11 @@ func TestParseRule(t *testing.T) {
 }
 
 func parseInfo(t string) release.Info { return release.Parse(t) }
+
+func TestEpRanges(t *testing.T) {
+	for want, eps := range map[string][]float64{"01-06、15、17-18": {1, 2, 3, 4, 5, 6, 15, 17, 18}, "04": {4}, "11-12、12.5": {12.5, 11, 12}} {
+		if got := EpRanges(eps); got != want {
+			t.Errorf("%v → %s，应为 %s", eps, got, want)
+		}
+	}
+}
