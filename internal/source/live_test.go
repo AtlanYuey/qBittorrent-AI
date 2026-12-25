@@ -14,7 +14,7 @@ func TestLive(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
 	defer cancel()
-	items, errs := Fetch(ctx, Query{SubjectID: 622288, Names: []string{"FX战士久留美", "FX Senshi Kurumi-chan"}}, func(s string) bool { return s != "AniBT" })
+	items, errs := Fetch(ctx, Query{SubjectID: 622288, Names: []string{"FX战士久留美", "FX Senshi Kurumi-chan"}}, func(string) bool { return true })
 	n := map[string]int{}
 	for _, it := range items {
 		n[it.Site]++
@@ -23,6 +23,22 @@ func TestLive(t *testing.T) {
 		}
 	}
 	t.Log(len(items), n, errs)
+	for _, site := range Sites {
+		l, errs := Fetch(ctx, Query{Names: []string{"FX战士久留美"}}, func(s string) bool { return s == site })
+		withID, tor := 0, 0
+		for _, it := range l {
+			if it.SubjectID == 622288 {
+				withID++
+			}
+			if it.Torrent != "" {
+				tor++
+			}
+		}
+		t.Logf("%s：%d 条，带番剧编号 %d，带种子地址 %d %v", site, len(l), withID, tor, errs)
+		if len(l) == 0 && site != "Nyaa" {
+			t.Errorf("%s 没有结果", site)
+		}
+	}
 	if n["AnimeGarden"] == 0 || len(errs) > 0 {
 		t.Fail()
 	}

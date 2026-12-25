@@ -34,6 +34,12 @@ function Shot($name) {
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
   $bmp.Save("$PWD\smoke\$name.png")
+  # 同时把缩小的截图写进日志，方便在没有下载权限的环境里查看。
+  $ms = New-Object System.IO.MemoryStream
+  $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+  Write-Host "SHOT-$name-BEGIN"
+  [Convert]::ToBase64String($ms.ToArray()) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Host $_ }
+  Write-Host "SHOT-$name-END"
 }
 Shot 'window'
 # 关闭窗口后应继续在后台运行，再次启动应重新显示窗口，而不是多开。

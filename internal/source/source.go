@@ -235,6 +235,7 @@ type rss struct {
 		PubDate   string `xml:"pubDate"`
 		InfoHash  string `xml:"infoHash"`
 		Size      string `xml:"size"`
+		BgmID     int    `xml:"bgmId"` // AniBT 直接给出 Bangumi 编号
 		Enclosure struct {
 			URL    string `xml:"url,attr"`
 			Length int64  `xml:"length,attr"`
@@ -245,6 +246,7 @@ type rss struct {
 			Length  int64  `xml:"contentLength"`
 			Magnet  string `xml:"magnetURI"`
 			Hash    string `xml:"infoHash"`
+			Hash2   string `xml:"infohash"`
 		} `xml:"torrent"`
 	} `xml:"channel>item"`
 }
@@ -283,7 +285,7 @@ func parseRSS(b []byte, site string) ([]Item, error) {
 	}
 	var out []Item
 	for _, x := range r.Items {
-		it := Item{Title: strings.TrimSpace(x.Title), Site: site, Size: x.Enclosure.Length, Page: x.Link}
+		it := Item{Title: strings.TrimSpace(x.Title), Site: site, Size: x.Enclosure.Length, Page: x.Link, SubjectID: x.BgmID}
 		if it.Size <= 1 {
 			it.Size = max(x.Torrent.Length, parseSize(x.Size))
 		}
@@ -291,7 +293,7 @@ func parseRSS(b []byte, site string) ([]Item, error) {
 		if it.Published.IsZero() {
 			it.Published = parseTime(x.Torrent.PubDate)
 		}
-		for _, s := range []string{x.InfoHash, x.Torrent.Hash, x.Torrent.Magnet, x.Enclosure.URL, x.Link, x.GUID} {
+		for _, s := range []string{x.InfoHash, x.Torrent.Hash, x.Torrent.Hash2, x.Torrent.Magnet, x.Enclosure.URL, x.Link, x.GUID} {
 			if it.Hash == "" {
 				it.Hash = HashOf(s)
 			}
