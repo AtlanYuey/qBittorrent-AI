@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -146,10 +147,22 @@ func login(base string) *http.Client {
 	return c
 }
 
+// localPeers 是做种端在本机上的所有地址。
+func localPeers(port int) []string {
+	out := []string{fmt.Sprintf("127.0.0.1:%d", port)}
+	l, _ := net.InterfaceAddrs()
+	for _, a := range l {
+		if n, ok := a.(*net.IPNet); ok && n.IP.To4() != nil && !n.IP.IsLoopback() {
+			out = append(out, fmt.Sprintf("%s:%d", n.IP, port))
+		}
+	}
+	return out
+}
+
 // dumpQB 在测试失败时输出 qBittorrent 自己的说法。
 func dumpQB(t *testing.T, name, base, hash string) {
 	c := login(base)
-	for _, p := range []string{"torrents/trackers?hash=" + hash, "sync/torrentPeers?hash=" + hash, "log/peers", "log/main"} {
+	for _, p := range []string{"torrents/trackers?hash=" + hash, "sync/torrentPeers?hash=" + hash, "log/peers", "log/main", "app/preferences"} {
 		r, err := c.Get(base + "/api/v2/" + p)
 		if err != nil {
 			t.Log(name, err)
@@ -318,7 +331,7 @@ func TestEndToEnd(t *testing.T) {
 			e.Check(ctx, id)
 			e.Monitor(ctx)
 			// Windows 上要等 25 秒左右才轮到从本机回环地址问 tracker，直接告诉它做种端在哪。
-			if r, err := peer.PostForm("http://"+os.Getenv("QB_A")+"/api/v2/torrents/addPeers", url.Values{"hashes": {strings.Join(hashes, "|")}, "peers": {fmt.Sprintf("127.0.0.1:%d", bPort)}}); err == nil {
+			if r, err := peer.PostForm("http://"+os.Getenv("QB_A")+"/api/v2/torrents/addPeers", url.Values{"hashes": {strings.Join(hashes, "|")}, "peers": {strings.Join(localPeers(bPort), "|")}}); err == nil {
 				r.Body.Close()
 			}
 			sh := e.Show(id)
@@ -343,6 +356,20 @@ func TestEndToEnd(t *testing.T) {
 		announced.Range(func(k, v any) bool { t.Log("向 tracker 汇报：", k, v); return true })
 		for name, addr := range map[string]string{"A": os.Getenv("QB_A"), "B": os.Getenv("QB_B")} {
 			dumpQB(t, name, "http://"+addr, e.Show(id).Sorted()[0].Hash)
+		}
+		for _, p := range localPeers(bPort) {
+			c, err := net.DialTimeout("tcp", p, 2*time.Second)
+			t.Log("直接连接", p, err)
+			if err == nil {
+				c.Close()
+			}
+		}
+		if b, err := exec.Command("netstat", "-an").Output(); err == nil {
+			for _, l := range strings.Split(string(b), "\n") {
+				if strings.Contains(l, "2688") {
+					t.Log(strings.TrimSpace(l))
+				}
+			}
 		}
 		t.Fatal("没有在限定时间内完成")
 		return nil

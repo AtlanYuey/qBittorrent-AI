@@ -21,6 +21,7 @@ function StartQB($name, $web, $bt) {
 [BitTorrent]
 Session\DefaultSavePath=$($d.Replace('\', '/'))/dl
 Session\Port=$bt
+Session\BTProtocol=TCP
 Session\DHTEnabled=false
 Session\PeXEnabled=false
 Session\QueueingSystemEnabled=false
