@@ -419,7 +419,7 @@ func (e *Engine) ShiftSub(id string, n float64, ms int) error {
 	if err := config.WriteFile(x.Sub.File, f.Bytes()); err != nil {
 		return err
 	}
-	e.editEp(id, n, func(x *Ep) { x.Sub.Shift += ms })
+	e.editEp(id, n, func(x *Ep) { x.Sub.Manual += ms })
 	e.Log("info", sh.Name, "第 %s 集字幕平移 %+.1f 秒", EpLabel(n), float64(ms)/1000)
 	return nil
 }

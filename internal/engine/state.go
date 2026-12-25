@@ -43,7 +43,8 @@ type Sub struct {
 	File    string    `json:"file"` // 完整路径
 	From    string    `json:"from"` // 来自哪条轨道或哪个文件
 	Detail  string    `json:"detail"`
-	Shift   int       `json:"shift"`   // 已平移的毫秒数
+	Shift   int       `json:"shift"`   // 自动校准的毫秒数
+	Manual  int       `json:"manual"`  // 用户手动平移的毫秒数
 	Checked bool      `json:"checked"` // 时间轴已与视频内的字幕核对
 	Tries   int       `json:"tries"`
 	Next    time.Time `json:"next"`

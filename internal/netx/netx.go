@@ -172,6 +172,13 @@ func friendly(host string, err error) error {
 	if errors.As(err, &ne) && ne.Timeout() {
 		return fmt.Errorf("连接 %s 超时，请检查网络或代理", host)
 	}
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		err = ue.Err // 去掉冗长的地址
+	}
+	if s := err.Error(); len(s) > 120 {
+		err = errors.New(strings.ToValidUTF8(s[:120], "") + "…")
+	}
 	return fmt.Errorf("连接 %s 失败：%w", host, err)
 }
 

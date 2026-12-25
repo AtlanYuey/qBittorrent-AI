@@ -1,0 +1,39 @@
+name: Windows 构建与测试
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: 单元测试
+        run: go test ./...
+      - name: 准备 NSIS
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
+      - name: 打包
+        shell: bash
+        run: ./build.sh 1.0.0
+      - name: 上传安装包
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZhuiFan-Setup
+          path: dist/ZhuiFan-Setup-*.exe
+      - name: 安装并运行
+        shell: pwsh
+        run: ./installer/smoke.ps1
+      - name: 上传截图和日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke
+          path: smoke/

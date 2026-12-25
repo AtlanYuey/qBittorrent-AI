@@ -1,0 +1,134 @@
+// 追番助手：自动找源、下载、配字幕的 Windows 程序。
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
+	"github.com/AtlanYuey/qBittorrent-AI/internal/desktop"
+	"github.com/AtlanYuey/qBittorrent-AI/internal/engine"
+	"github.com/AtlanYuey/qBittorrent-AI/internal/netx"
+	"github.com/AtlanYuey/qBittorrent-AI/internal/tg"
+	"github.com/AtlanYuey/qBittorrent-AI/internal/web"
+)
+
+// version 在打包时写入。
+var version = "dev"
+
+func main() {
+	tray := flag.Bool("tray", false, "启动后只显示托盘图标")
+	data := flag.String("data", "", "数据文件夹")
+	port := flag.Int("port", 0, "临时使用的端口")
+	flag.Parse()
+	if err := run(*tray, *data, *port); err != nil {
+		log.Print(err)
+		desktop.Alert("追番助手无法启动：\n\n" + err.Error())
+		os.Exit(1)
+	}
+}
+
+func run(tray bool, dir string, port int) error {
+	if !desktop.First() {
+		return nil
+	}
+	if dir == "" {
+		base, err := os.UserConfigDir()
+		if err != nil {
+			return err
+		}
+		dir = filepath.Join(base, "ZhuiFan")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	closeLog := logTo(filepath.Join(dir, "zhuifan.log"))
+	defer closeLog()
+	log.Printf("追番助手 %s 启动", version)
+
+	cfg, err := config.Open(dir)
+	if err != nil {
+		return err
+	}
+	c := cfg.Get()
+	if port > 0 {
+		c.Port = port
+		if err := cfg.Set(c); err != nil {
+			return err
+		}
+	}
+	if err := netx.SetProxy(c.Proxy.Mode, c.Proxy.URL); err != nil {
+		log.Printf("代理设置无效，暂不使用代理：%v", err)
+		_ = netx.SetProxy("none", "")
+	}
+	t := tg.New(dir)
+	e, err := engine.New(dir, cfg, t)
+	if err != nil {
+		return err
+	}
+	e.StartQB = func() bool { return local(cfg.Get().QB.URL) && desktop.StartQB() }
+	s := web.New(dir, cfg, e, t)
+	s.Version = version
+	if desktop.Supported {
+		s.Autostart = desktop.Autostart
+	}
+	if err := s.Listen(); err != nil {
+		return err
+	}
+	defer s.Close()
+	t.Start(c.TG.APIID, string(c.TG.APIHash))
+	defer t.Stop()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { e.Run(ctx); close(done) }()
+	desktop.Run(desktop.App{URL: s.LocalURL, Tray: tray, DataDir: dir, CheckNow: func() { e.CheckNow("") }})
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+	}
+	log.Print("已退出")
+	return nil
+}
+
+// local 判断 qBittorrent 是不是就在这台电脑上。
+func local(raw string) bool {
+	if !strings.Contains(raw, "://") {
+		raw = "http://" + raw
+	}
+	u, err := url.Parse(raw)
+	return err == nil && (u.Hostname() == "localhost" || strings.HasPrefix(u.Hostname(), "127."))
+}
+
+func logTo(path string) func() {
+	if st, err := os.Stat(path); err == nil && st.Size() > 4<<20 {
+		_ = os.Remove(path + ".old")
+		_ = os.Rename(path, path+".old")
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return func() {}
+	}
+	// 窗口程序没有标准错误，写不进去也不影响日志文件。
+	log.SetOutput(writers{f, os.Stderr})
+	return func() { _ = f.Close() }
+}
+
+type writers []io.Writer
+
+func (w writers) Write(b []byte) (int, error) {
+	for _, x := range w {
+		_, _ = x.Write(b)
+	}
+	return len(b), nil
+}
