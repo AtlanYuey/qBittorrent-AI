@@ -136,13 +136,19 @@ func video(t *testing.T, dir, name string, tracks ...string) []byte {
 	return b
 }
 
-// dumpQB 在测试失败时输出 qBittorrent 自己的说法。
-func dumpQB(t *testing.T, name, base, hash string) {
+// login 返回已登录的客户端，用来调用产品代码不需要的接口。
+func login(base string) *http.Client {
 	jar, _ := cookiejar.New(nil)
-	c := http.Client{Jar: jar, Timeout: 5 * time.Second}
+	c := &http.Client{Jar: jar, Timeout: 5 * time.Second}
 	if r, err := c.PostForm(base+"/api/v2/auth/login", url.Values{"username": {"admin"}, "password": {"testpass"}}); err == nil {
 		r.Body.Close()
 	}
+	return c
+}
+
+// dumpQB 在测试失败时输出 qBittorrent 自己的说法。
+func dumpQB(t *testing.T, name, base, hash string) {
+	c := login(base)
 	for _, p := range []string{"torrents/trackers?hash=" + hash, "sync/torrentPeers?hash=" + hash, "log/peers", "log/main"} {
 		r, err := c.Get(base + "/api/v2/" + p)
 		if err != nil {
@@ -306,10 +312,15 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatalf("%v %+v", err, r)
 	}
 	id := r.Added
+	peer := login("http://" + os.Getenv("QB_A"))
 	settle := func(want int) *Show {
 		for i := 0; i < 60; i++ {
 			e.Check(ctx, id)
 			e.Monitor(ctx)
+			// Windows 上要等 25 秒左右才轮到从本机回环地址问 tracker，直接告诉它做种端在哪。
+			if r, err := peer.PostForm("http://"+os.Getenv("QB_A")+"/api/v2/torrents/addPeers", url.Values{"hashes": {strings.Join(hashes, "|")}, "peers": {fmt.Sprintf("127.0.0.1:%d", bPort)}}); err == nil {
+				r.Body.Close()
+			}
 			sh := e.Show(id)
 			n := 0
 			for _, x := range sh.Eps {
