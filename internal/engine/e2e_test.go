@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -134,6 +136,25 @@ func video(t *testing.T, dir, name string, tracks ...string) []byte {
 	return b
 }
 
+// dumpQB 在测试失败时输出 qBittorrent 自己的说法。
+func dumpQB(t *testing.T, name, base, hash string) {
+	jar, _ := cookiejar.New(nil)
+	c := http.Client{Jar: jar, Timeout: 5 * time.Second}
+	if r, err := c.PostForm(base+"/api/v2/auth/login", url.Values{"username": {"admin"}, "password": {"testpass"}}); err == nil {
+		r.Body.Close()
+	}
+	for _, p := range []string{"torrents/trackers?hash=" + hash, "sync/torrentPeers?hash=" + hash, "log/peers", "log/main"} {
+		r, err := c.Get(base + "/api/v2/" + p)
+		if err != nil {
+			t.Log(name, err)
+			continue
+		}
+		b, _ := io.ReadAll(r.Body)
+		r.Body.Close()
+		t.Logf("%s %s\n%s", name, p, b[max(0, len(b)-3500):])
+	}
+}
+
 func TestEndToEnd(t *testing.T) {
 	if os.Getenv("QB_A") == "" {
 		t.Skip("没有设置 QB_A / QB_B")
@@ -146,7 +167,9 @@ func TestEndToEnd(t *testing.T) {
 	var bPort int
 	fmt.Sscan(os.Getenv("QB_PORT_B"), &bPort)
 	mux := http.NewServeMux()
+	var announced sync.Map
 	mux.HandleFunc("/announce", func(w http.ResponseWriter, r *http.Request) {
+		announced.Store(r.URL.Query().Get("port")+" "+hex.EncodeToString([]byte(r.URL.Query().Get("info_hash")))[:6], r.UserAgent())
 		peers := string([]byte{127, 0, 0, 1, byte(bPort >> 8), byte(bPort)})
 		fmt.Fprintf(w, "d8:intervali5e5:peers6:%se", peers)
 	})
@@ -305,6 +328,10 @@ func TestEndToEnd(t *testing.T) {
 		}
 		for _, ev := range e.Events(50) {
 			t.Log(ev.Level, ev.Text)
+		}
+		announced.Range(func(k, v any) bool { t.Log("向 tracker 汇报：", k, v); return true })
+		for name, addr := range map[string]string{"A": os.Getenv("QB_A"), "B": os.Getenv("QB_B")} {
+			dumpQB(t, name, "http://"+addr, e.Show(id).Sorted()[0].Hash)
 		}
 		t.Fatal("没有在限定时间内完成")
 		return nil

@@ -51,7 +51,7 @@ func SafeName(s string) string {
 		s = "_" + s
 	}
 	if r := []rune(s); len(r) > 120 {
-		s = strings.TrimSpace(string(r[:120]))
+		s = strings.TrimRight(string(r[:120]), ". ")
 	}
 	return s
 }
