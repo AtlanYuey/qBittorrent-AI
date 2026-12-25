@@ -245,6 +245,14 @@ func (e *Engine) Command(ctx context.Context, text string) (Reply, error) {
 // sure 判断搜索结果是否明确：名字完全一致，且没有第二个同名条目。
 func sure(list []bangumi.Subject, name string, now time.Time) bool {
 	k := zh.Key(name)
+	// 说的是老番，但后面还有续作（第二季、剧场版……）：先问清楚是哪一部。
+	if d := list[0].Start(); !d.IsZero() && now.Sub(d) > 200*24*time.Hour {
+		for _, s := range list[1:] {
+			if x := zh.Key(s.NameCN); x != k && strings.HasPrefix(x, k) && s.Start().After(d) {
+				return false
+			}
+		}
+	}
 	same := 0
 	for i, s := range list {
 		for _, n := range append([]string{s.NameCN, s.Name}, s.Aliases...) {

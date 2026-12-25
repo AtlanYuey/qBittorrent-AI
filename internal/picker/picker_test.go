@@ -142,3 +142,32 @@ func TestLearnRomaji(t *testing.T) {
 	}
 	t.Logf("%q", got)
 }
+
+// 老番：没有完整的单集线路时用整季合集，连续编号的第二季不能混进来。
+func TestOldShowPrefersBatch(t *testing.T) {
+	s := bangumi.Subject{ID: 400602, NameCN: "葬送的芙莉莲", Name: "葬送のフリーレン", Date: "2023-09-29"}
+	d := at("2023-09-29 00:00")
+	for i := 0; i < 28; i++ {
+		s.Episodes = append(s.Episodes, bangumi.Episode{Ep: float64(i + 1), Sort: float64(i + 1), AirDate: d.AddDate(0, 0, 7*i).Format("2006-01-02")})
+	}
+	var items []source.Item
+	for _, title := range []string{
+		"[千夏字幕组][葬送的芙莉莲_Sousou no Frieren][第29-38话][1080p_HEVC][简繁内封][合集]",
+		"[Beatrice-Raws] 葬送的芙莉莲/Sousou no Frieren / Frieren: Beyond Journey`s End (Vol 01-02) [BDRip 1920x1080 HEVC TrueHD]",
+		"[❀拨雪寻春❀] 葬送的芙莉莲 / 葬送のフリーレン / Sousou no Frieren [01-28 Fin][BDRip][HEVC-10bit 1080p][简繁日内封]",
+		"[❀拨雪寻春❀] 葬送的芙莉莲 / 葬送のフリーレン / Sousou no Frieren - 07 [BDRip][HEVC-10bit 1080p][简繁日内封]",
+		"[千夏字幕组][葬送的芙莉莲_Sousou no Frieren][第30话][1080p_HEVC][简繁内封]",
+	} {
+		items = append(items, source.Item{Hash: title, Title: title, SubjectID: 400602, Published: at("2026-05-11 00:00"), Info: release.Parse(title)})
+	}
+	now := at("2026-12-26 00:00")
+	r := Analyze(items, NewMatcher(s), prefs, now)
+	if _, ok := r.First[30]; ok {
+		t.Error("第二季的第 30 集不该算进来")
+	}
+	for _, ep := range []float64{1, 7, 28} {
+		if c := r.Choose(ep, nil, 6*time.Hour, now); c == nil || !c.Batch || c.Item.Info.To != 28 {
+			t.Errorf("第 %g 集应来自 01-28 合集：%+v", ep, c)
+		}
+	}
+}

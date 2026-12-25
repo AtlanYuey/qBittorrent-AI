@@ -4,6 +4,7 @@ package picker
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -50,7 +51,8 @@ type Track struct {
 type Result struct {
 	Tracks  []*Track
 	First   map[float64]time.Time // 每集最早出现的时间
-	Batches []source.Item         // 合集
+	Batches []source.Item         // 合集，从好到差
+	Ended   time.Time             // 最后一集的播出日期，未完结或未知时为零值
 }
 
 // Find 按 key 查线路。
@@ -249,6 +251,16 @@ func tierOf(in release.Info, order []string) (int, string) {
 // Analyze 分析所有发布。
 func Analyze(items []source.Item, m *Matcher, p Prefs, now time.Time) Result {
 	res := Result{First: map[float64]time.Time{}}
+	total := 0.0
+	for _, x := range m.Subject.Episodes {
+		total = math.Max(total, x.Ep)
+		if t, err := time.Parse("2006-01-02", x.AirDate); err == nil && t.After(res.Ended) {
+			res.Ended = t
+		}
+	}
+	if !now.After(res.Ended) {
+		res.Ended = time.Time{}
+	}
 	by := map[string]*Track{}
 	raw := map[string][]source.Item{}
 	for _, it := range items {
@@ -256,6 +268,9 @@ func Analyze(items []source.Item, m *Matcher, p Prefs, now time.Time) Result {
 			continue
 		}
 		if it.Info.Batch {
+			if total > 0 && float64(it.Info.From) > total {
+				continue // 连续编号的下一季
+			}
 			res.Batches = append(res.Batches, it)
 			continue
 		}
@@ -275,7 +290,7 @@ func Analyze(items []source.Item, m *Matcher, p Prefs, now time.Time) Result {
 		if !in.CHS && !in.CHT && !p.HasTelegram {
 			t.Tier += 100 // 没有中文字幕又没处补，排到最后
 		}
-		conv := m.numbering(list)
+		conv := m.numbering(list, !res.Ended.IsZero() && now.Sub(res.Ended) > 21*24*time.Hour)
 		for _, it := range list {
 			n, ok := conv(it.Info.Episode)
 			if !ok {
@@ -308,15 +323,56 @@ func Analyze(items []source.Item, m *Matcher, p Prefs, now time.Time) Result {
 		return x.Key < y.Key
 	})
 	sort.SliceStable(res.Batches, func(a, b int) bool {
-		x, _ := tierOf(res.Batches[a].Info, p.Order)
-		y, _ := tierOf(res.Batches[b].Info, p.Order)
-		return x < y
+		return batchScore(res.Batches[a], total, p) > batchScore(res.Batches[b], total, p)
 	})
 	return res
 }
 
+var reVol = regexp.MustCompile(`(?i)\bvol\b|第?[一二三四五六七八九十\d]+\s*卷`)
+
+func batchScore(it source.Item, total float64, p Prefs) float64 {
+	in := it.Info
+	v := 0.0
+	switch {
+	case in.CHS && in.SubForm == release.SubSoft:
+		v += 45
+	case in.CHS:
+		v += 30
+	case in.CHT:
+		v += 10
+	case p.HasTelegram:
+		v += 5
+	default:
+		v -= 40
+	}
+	if in.Resolution == 1080 {
+		v += 10
+	}
+	if in.To > 0 && total > 0 && in.From <= 1 && float64(in.To) >= total {
+		v += 30 // 整季都在里面
+	}
+	if reVol.MatchString(it.Title) {
+		v -= 60 // 分卷，编号不是集数
+	}
+	if indexKey(p.Groups, in.Group) >= 0 {
+		v += 10
+	}
+	return v
+}
+
+// batchFor 找包含某一集的合集。
+func (r Result) batchFor(ep float64, wait time.Duration, now time.Time) *Choice {
+	for _, b := range r.Batches {
+		in := b.Info
+		if (in.To == 0 || (ep >= float64(in.From) && ep <= float64(in.To))) && now.Sub(b.Published) >= wait {
+			return &Choice{Item: b, Fallback: true, Batch: true}
+		}
+	}
+	return nil
+}
+
 // numbering 决定一条线路用的是本季集数还是连续编号（例如第二季从 13 开始）。
-func (m *Matcher) numbering(list []source.Item) func(float64) (float64, bool) {
+func (m *Matcher) numbering(list []source.Item, ended bool) func(float64) (float64, bool) {
 	eps := m.Subject.Episodes
 	if len(eps) == 0 {
 		return func(n float64) (float64, bool) { return n, n > 0 }
@@ -324,6 +380,10 @@ func (m *Matcher) numbering(list []source.Item) func(float64) (float64, bool) {
 	offset, last := eps[0].Sort-eps[0].Ep, 0.0
 	for _, e := range eps {
 		last = math.Max(last, e.Ep)
+	}
+	slack := 3.0 // 播出中的番总集数可能还没更新，允许略微超出
+	if ended {
+		slack = 0
 	}
 	abs := false
 	if offset > 0 {
@@ -337,8 +397,7 @@ func (m *Matcher) numbering(list []source.Item) func(float64) (float64, bool) {
 		if abs {
 			n -= offset
 		}
-		// 总集数可能还没更新，允许略微超出；整数集必须从 1 开始。
-		return n, n >= 1 && n <= last+3
+		return n, n >= 1 && n <= last+slack
 	}
 }
 
@@ -527,16 +586,13 @@ func (r Result) Choose(ep float64, primary *Track, wait time.Duration, now time.
 	}
 	first, seen := r.First[ep]
 	if !seen {
-		// 没有单集发布，看看合集里有没有。
-		for _, b := range r.Batches {
-			in := b.Info
-			if in.To == 0 || (ep >= float64(in.From) && ep <= float64(in.To)) {
-				if now.Sub(b.Published) >= wait {
-					return &Choice{Item: b, Fallback: true, Batch: true}
-				}
-			}
+		return r.batchFor(ep, wait, now) // 没有单集发布，看看合集里有没有
+	}
+	// 早已完结、又没有一条完整的单集线路：直接下合集，比东拼西凑好。
+	if primary == nil && !r.Ended.IsZero() && now.Sub(r.Ended) > 45*24*time.Hour {
+		if c := r.batchFor(ep, wait, now); c != nil && c.Item.Info.CHS {
+			return c
 		}
-		return nil
 	}
 	for _, t := range r.Tracks {
 		it, ok := t.Eps[ep]
