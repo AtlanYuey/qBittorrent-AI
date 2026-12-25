@@ -284,7 +284,7 @@ function drawSettings() {
 
   // 样式预览
   const line = h("p", {}, "这次我一定要把钱赢回来"), screen = h("div.screen", {}, line);
-  const preview = () => { const l = c.subtitle.look, k = screen.clientHeight / l.resY; line.style.fontFamily = `"${l.font}","Microsoft YaHei UI",sans-serif`; line.style.fontWeight = "600"; line.style.fontSize = l.size * k * .78 + "px"; line.style.bottom = l.marginV * k + "px"; line.style.webkitTextStrokeWidth = l.outline * 2 * k + "px"; line.style.textShadow = l.shadow ? `${l.shadow * k}px ${l.shadow * k}px 0 #000` : "none"; };
+  const preview = () => { const l = c.subtitle.look, k = screen.clientHeight / l.resY; line.style.fontFamily = `"${l.font}","Microsoft YaHei UI",sans-serif`; line.style.fontWeight = "600"; line.style.fontSize = l.size * k / 1.5 + "px"; line.style.bottom = l.marginV * k + "px"; line.style.webkitTextStrokeWidth = l.outline * 2 * k + "px"; line.style.textShadow = l.shadow ? `${l.shadow * k}px ${l.shadow * k}px 0 #000` : "none"; };
 
   // Telegram
   const tgBox = h("div"), pw = h("input", { type: "password", "aria-label": "两步验证密码", placeholder: "两步验证密码" });
@@ -339,7 +339,7 @@ function drawSettings() {
         h("div.row", {}, testBtn("sites", "测试资源站", siteOut, r => Object.entries(r.sites).map(([k, v]) => h("div", {}, k + "：" + v)))), siteOut),
       block("sub", "字幕样式",
         tick("subtitle.enabled", "自动处理字幕"), screen, h("p.small.soft", {}, "示意效果。对白会改成下面的样式；画面上的招牌、标题等保持原样，只按比例缩放。"),
-        field("字体", text("subtitle.look.font", { after: preview }), "播放视频的电脑上要装有这个字体"),
+        field("字体", text("subtitle.look.font", { after: preview }), h("span", {}, "播放视频的电脑上要装有这个字体。", C.font && [h("a", { href: "/api/font", download: "AtlanYueySansRSC-SemiBold.ttf" }, "下载 AtlanYuey 圆体"), "，下载后右键选“为所有用户安装”"])),
         field("字号", num("subtitle.look.size", { after: preview })), field("描边", num("subtitle.look.outline", { after: preview })), field("阴影", num("subtitle.look.shadow", { after: preview })),
         field("左右边距", num("subtitle.look.marginH")), field("上下边距", num("subtitle.look.marginV", { after: preview })),
         field("画布", h("div.pair", {}, num("subtitle.look.resX", { "aria-label": "画布宽" }), "×", num("subtitle.look.resY", { "aria-label": "画布高", after: preview })), "以上数值都以这个画布为准"),

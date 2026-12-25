@@ -289,6 +289,16 @@ func (s *Server) Handler() http.Handler {
 	api("GET /api/events", false, func(w http.ResponseWriter, r *http.Request) (any, error) { return s.eng.Events(400), nil })
 	api("GET /api/stream", false, s.stream)
 	api("GET /api/image", false, s.image)
+	api("GET /api/font", false, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		p := fontPath()
+		if p == "" {
+			return nil, apiError{404, "这台电脑上没有字体文件"}
+		}
+		w.Header().Set("Content-Type", "font/ttf")
+		w.Header().Set("Cache-Control", "private, max-age=2592000")
+		http.ServeFile(w, r, p)
+		return nil, nil
+	})
 	api("GET /api/dirs", false, dirs)
 
 	api("POST /api/command", false, func(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -595,6 +605,27 @@ func (s *Server) image(w http.ResponseWriter, r *http.Request) (any, error) {
 	return nil, nil
 }
 
+// FontName 是随程序附带的字幕字体，来自 https://github.com/AtlanYuey/AY-Fonts（SIL OFL 1.1）。
+const FontName = "AtlanYuey Sans R SC SemiBold"
+
+// fontPath 找随程序安装的字体文件，供其他电脑下载和网页预览。
+func fontPath() string {
+	const file = "AtlanYueySansRSC-SemiBold.ttf"
+	var l []string
+	if exe, err := os.Executable(); err == nil {
+		l = append(l, filepath.Join(filepath.Dir(exe), "fonts", file))
+	}
+	if w := os.Getenv("WINDIR"); w != "" {
+		l = append(l, filepath.Join(w, "Fonts", file))
+	}
+	for _, p := range l {
+		if x, err := os.Stat(p); err == nil && !x.IsDir() {
+			return p
+		}
+	}
+	return ""
+}
+
 // dirs 列出文件夹，供选择保存位置。
 func dirs(_ http.ResponseWriter, r *http.Request) (any, error) {
 	p := r.URL.Query().Get("path")
@@ -641,6 +672,9 @@ func (s *Server) public() any {
 	has := map[string]bool{"qbPass": c.QB.Pass != "", "qbKey": c.QB.Key != "", "tgHash": c.TG.APIHash != "", "llmKey": c.LLM.Key != "", "password": c.PasswordHash != ""}
 	c.QB.Pass, c.QB.Key, c.TG.APIHash, c.LLM.Key, c.PasswordHash = "", "", "", "", ""
 	m := map[string]any{"config": c, "has": has, "sites": source.Sites, "defaultLook": ass.DefaultLook(), "tg": s.tg.Status(), "lan": s.LANURLs(), "proxyNow": netx.ProxyLabel()}
+	if fontPath() != "" {
+		m["font"] = FontName
+	}
 	if s.Autostart != nil {
 		m["autostart"] = s.Autostart(nil)
 	}

@@ -49,7 +49,7 @@ qBittorrent 和追番助手要装在同一台电脑上，因为程序需要直�
 
 与原脚本不同的是：只有对白改成这个样式。画面上的招牌、标题和特效字保留原来的字体，位置和大小按画布比例换算，不会跑位。
 
-播放视频的电脑上要装有这个字体，否则播放器会用别的字体代替。
+这个字体来自 [AY-Fonts](https://github.com/AtlanYuey/AY-Fonts)，安装包里已经带了一份，安装时会装进 Windows。播放视频的电脑（或手机）上也要装它，否则播放器会用别的字体代替：在那台电脑上打开管理页面，“设置 → 字幕样式”里可以直接下载。
 
 ## 常见问题
 
@@ -70,4 +70,4 @@ qBittorrent 和追番助手要装在同一台电脑上，因为程序需要直�
 
 ## 致谢
 
-思路参考了 [ani-rss](https://github.com/wushuo894/ani-rss) 和 [AutoBangumi](https://github.com/EstrellaXD/Auto_Bangumi)，代码为独立编写。番剧信息来自 [Bangumi 番组计划](https://bgm.tv)，资源索引来自 [AnimeGarden](https://animes.garden)、蜜柑计划、Nyaa 和 AniBT。
+思路参考了 [ani-rss](https://github.com/wushuo894/ani-rss) 和 [AutoBangumi](https://github.com/EstrellaXD/Auto_Bangumi)，代码为独立编写。安装包附带 [AtlanYuey Sans R](https://github.com/AtlanYuey/AY-Fonts) 字体，按 SIL Open Font License 1.1 分发。番剧信息来自 [Bangumi 番组计划](https://bgm.tv)，资源索引来自 [AnimeGarden](https://animes.garden)、蜜柑计划、Nyaa 和 AniBT。

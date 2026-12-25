@@ -9,9 +9,19 @@ mkdir -p dist
   --product-version "$VERSION.0" --file-version "$VERSION.0")
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
   -ldflags "-s -w -H windowsgui -X main.version=$VERSION" -o dist/ZhuiFan.exe ./cmd/zhuifan
+# 字幕字体：AY-Fonts（SIL OFL 1.1，可随程序分发）。
+FONT_SUM=d059e79fbb6ad5b2aac3f3c87d7a050a9f9f9690818393fa3173c18050cf53b0
+font=dist/fonts/AtlanYueySansRSC-SemiBold.ttf
+if ! echo "$FONT_SUM  $font" | sha256sum -c --status 2>/dev/null; then
+  mkdir -p dist/fonts
+  curl -fsSL --retry 3 -o dist/fonts.zip https://github.com/AtlanYuey/AY-Fonts/releases/download/v1.0/AtlanYuey-Sans-R-SC-1.0.zip
+  unzip -oqj dist/fonts.zip '*/static/AtlanYueySansRSC-SemiBold.ttf' '*/OFL.txt' -d dist/fonts
+  rm dist/fonts.zip
+  echo "$FONT_SUM  $font" | sha256sum -c --status || { echo "字体文件校验不通过"; exit 1; }
+fi
 MAKENSIS="$(command -v makensis || echo "/c/Program Files (x86)/NSIS/makensis.exe")"
 export MSYS2_ARG_CONV_EXCL='*'
 win() { if command -v cygpath >/dev/null; then cygpath -w "$PWD/$1"; else echo "$PWD/$1"; fi; }
-"$MAKENSIS" -V2 "-DVERSION=$VERSION" "-DEXE=$(win dist/ZhuiFan.exe)" "-DICON=$(win internal/desktop/icon.ico)" \
+"$MAKENSIS" -V2 "-DVERSION=$VERSION" "-DEXE=$(win dist/ZhuiFan.exe)" "-DFONT=$(win "$font")" "-DFONTLIC=$(win dist/fonts/OFL.txt)" "-DICON=$(win internal/desktop/icon.ico)" \
   "-DOUT=$(win "dist/ZhuiFan-Setup-$VERSION.exe")" installer/zhuifan.nsi
 ls -l dist

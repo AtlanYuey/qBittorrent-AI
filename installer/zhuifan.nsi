@@ -66,6 +66,10 @@ Section "${NAME}" SecMain
   Sleep 800
   SetOutPath "$INSTDIR"
   File "/oname=ZhuiFan.exe" "${EXE}"
+  SetOutPath "$INSTDIR\fonts"
+  File "/oname=AtlanYueySansRSC-SemiBold.ttf" "${FONT}"
+  File "/oname=OFL.txt" "${FONTLIC}"
+  SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortcut "$SMPROGRAMS\${NAME}.lnk" "$INSTDIR\ZhuiFan.exe"
 
@@ -81,6 +85,17 @@ Section "${NAME}" SecMain
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   IntFmt $0 "0x%08X" $0
   WriteRegDWORD HKLM "${KEY}" "EstimatedSize" "$0"
+SectionEnd
+
+Section "安装字幕字体（AtlanYuey 圆体）" SecFont
+  ; 与 AY-Fonts 自带的安装脚本用同样的文件名和登记名，两边可以互相覆盖升级。
+  ; 已经装过就不动它。
+  IfFileExists "$FONTS\AtlanYueySansRSC-SemiBold.ttf" fontdone
+  CopyFiles /SILENT "$INSTDIR\fonts\AtlanYueySansRSC-SemiBold.ttf" "$FONTS\AtlanYueySansRSC-SemiBold.ttf"
+  WriteRegStr HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts" "AtlanYueySansRSC-SemiBold (TrueType)" "AtlanYueySansRSC-SemiBold.ttf"
+  System::Call 'gdi32::AddFontResourceW(w "$FONTS\AtlanYueySansRSC-SemiBold.ttf") i .r0'
+  SendMessage ${HWND_BROADCAST} ${WM_FONTCHANGE} 0 0 /TIMEOUT=3000
+  fontdone:
 SectionEnd
 
 Section "允许局域网访问（添加防火墙规则）" SecFire
@@ -102,6 +117,7 @@ SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} "主程序"
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecFont} "字幕默认用的字体，来自 AY-Fonts。卸载本程序时会保留。"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecFire} "让家里其他电脑和手机能打开管理页面。只对同一局域网放行。"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecAuto} "登录 Windows 后在托盘里自动运行。"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesk} "在桌面放一个图标。"
@@ -115,6 +131,9 @@ Section "Uninstall"
   Pop $0
   Delete "$INSTDIR\ZhuiFan.exe"
   Delete "$INSTDIR\uninstall.exe"
+  Delete "$INSTDIR\fonts\AtlanYueySansRSC-SemiBold.ttf"
+  Delete "$INSTDIR\fonts\OFL.txt"
+  RMDir "$INSTDIR\fonts"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\${NAME}.lnk"
   Delete "$DESKTOP\${NAME}.lnk"

@@ -1,3 +1,5 @@
+@font-face{font-family:"AtlanYuey Sans R SC SemiBold";font-weight:600;font-display:swap;
+  src:local("AtlanYuey Sans R SC SemiBold"),local("AtlanYueySansRSC-SemiBold"),url("/api/font") format("truetype")}
 :root{
   --bg:#eef1f0;--panel:#fff;--ink:#16211f;--soft:#5b6966;--line:#d6dddb;--well:#f5f7f6;
   --brand:#0b6e63;--brand-ink:#fff;--brand-wash:#d9ebe8;

@@ -8,6 +8,8 @@ $setup = (Get-ChildItem dist/ZhuiFan-Setup-*.exe | Select-Object -First 1).FullN
 Start-Process $setup -ArgumentList '/S' -Wait
 $exe = "$env:ProgramFiles\ZhuiFan\ZhuiFan.exe"
 Check '安装文件' (Test-Path $exe)
+Add-Type -AssemblyName System.Drawing
+Check '字体已安装' ((New-Object System.Drawing.Text.InstalledFontCollection).Families.Name -contains 'AtlanYuey Sans R SC SemiBold')
 Check '开机自启' ((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').ZhuiFan -like '*--tray*')
 $rule = netsh advfirewall firewall show rule name="ZhuiFan" verbose | Out-String
 Check '防火墙规则' ($rule -match 'LocalSubnet')
@@ -18,6 +20,8 @@ foreach ($i in 1..40) {
   try { $r = Invoke-RestMethod http://127.0.0.1:8686/api/session; $ok = $true; break } catch { Start-Sleep -Milliseconds 500 }
 }
 Check '网页服务' $ok ($r | ConvertTo-Json -Compress)
+$f = Invoke-WebRequest http://127.0.0.1:8686/api/font
+Check '字体可下载' ($f.RawContentLength -gt 20MB) "$($f.RawContentLength) 字节"
 $ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -match '^(10|172|192)\.' } | Select-Object -First 1).IPAddress
 if ($ip) {
   try { Invoke-RestMethod "http://${ip}:8686/api/state" | Out-Null; $code = 200 } catch { $code = [int]$_.Exception.Response.StatusCode }
