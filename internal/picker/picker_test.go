@@ -130,3 +130,15 @@ func TestSecondSeasonNumbering(t *testing.T) {
 		}
 	}
 }
+
+func TestLearnRomaji(t *testing.T) {
+	items, m := load(t)
+	s := m.Subject
+	s.Aliases = nil
+	m = NewMatcher(s)
+	got := m.Learn(items)
+	if len(got) == 0 || got[0] != "FX Senshi Kurumi-chan" {
+		t.Fatalf("没有学到罗马音：%q", got)
+	}
+	t.Logf("%q", got)
+}

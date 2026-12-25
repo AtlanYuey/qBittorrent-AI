@@ -138,6 +138,40 @@ func (m *Matcher) OK(it source.Item) bool {
 	return false
 }
 
+// Learn 从已匹配的发布标题里学习罗马音写法：至少两个不同的组都这么写才采用。
+func (m *Matcher) Learn(items []source.Item) []string {
+	groups := map[string]map[string]bool{}
+	name := map[string]string{}
+	spell := map[string]int{} // 每种拼写出现的次数，取最常见的
+	for _, it := range items {
+		if !m.OK(it) {
+			continue
+		}
+		for _, n := range release.LatinNames(it.Title) {
+			k := zh.Key(n)
+			if groups[k] == nil {
+				groups[k] = map[string]bool{}
+			}
+			if spell[n]++; spell[n] > spell[name[k]] {
+				name[k] = n
+			}
+			groups[k][zh.Key(it.Info.Group)] = true
+		}
+	}
+	var out []string
+	for k, g := range groups {
+		known := false
+		for _, x := range m.keys {
+			known = known || strings.Contains(k, x)
+		}
+		if len(g) >= 2 && !known {
+			out = append(out, name[k])
+		}
+	}
+	sort.Slice(out, func(a, b int) bool { return len(groups[zh.Key(out[a])]) > len(groups[zh.Key(out[b])]) })
+	return out[:min(len(out), 3)]
+}
+
 // SearchNames 给资源站搜索用：先中文名，再罗马音 / 原名。
 func (m *Matcher) SearchNames() []string {
 	var out []string
@@ -416,12 +450,80 @@ type Choice struct {
 	Batch    bool
 }
 
+// Family 返回和 t 同一个组、同一个来源的所有线路。组偶尔会改编码或字幕标注，不应算断更。
+func (r Result) Family(t *Track) []*Track {
+	if t == nil {
+		return nil
+	}
+	out := []*Track{t}
+	for _, x := range r.Tracks {
+		if x != t && zh.Key(x.Group) == zh.Key(t.Group) && x.Source == t.Source && x.Tier == t.Tier && x.Resolution == t.Resolution {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// Has 查一条线路（含同组的其他版本）有没有某一集。
+func (r Result) Has(t *Track, ep float64) (source.Item, bool) {
+	for _, x := range r.Family(t) {
+		if it, ok := x.Eps[ep]; ok {
+			return it, true
+		}
+	}
+	return source.Item{}, false
+}
+
+// Dead 判断主源是否已断更：最近两集出现都超过 72 小时，主源却都没有。
+func (r Result) Dead(t *Track, now time.Time) bool {
+	var due []float64
+	for n, f := range r.First {
+		if n == math.Trunc(n) && now.Sub(f) >= 72*time.Hour {
+			due = append(due, n)
+		}
+	}
+	if len(due) < 2 {
+		return false
+	}
+	sort.Float64s(due)
+	for _, n := range due[len(due)-2:] {
+		if _, ok := r.Has(t, n); ok {
+			return false
+		}
+	}
+	return true
+}
+
+// Lockable 判断现在能不能把 t 定为主源。刚开播时要给更好的来源一点时间。
+func (r Result) Lockable(t *Track, wait time.Duration, now time.Time) bool {
+	if t == nil {
+		return false
+	}
+	var first time.Time
+	for _, f := range r.First {
+		if first.IsZero() || f.Before(first) {
+			first = f
+		}
+	}
+	return !now.Before(first.Add(firstWait(t, wait)))
+}
+
+func firstWait(t *Track, wait time.Duration) time.Duration {
+	if t.Tier != 0 {
+		return wait
+	}
+	for _, it := range t.Eps {
+		if it.Info.CHS {
+			return 0 // 最高优先级而且自带简中，不用再等
+		}
+	}
+	return min(wait, time.Hour)
+}
+
 // Choose 决定某一集现在该下哪个。没有可下的返回 nil；还在等主源时 WaitTill 有值。
 func (r Result) Choose(ep float64, primary *Track, wait time.Duration, now time.Time) *Choice {
-	if primary != nil {
-		if it, ok := primary.Eps[ep]; ok {
-			return &Choice{Item: it, Track: primary}
-		}
+	if it, ok := r.Has(primary, ep); ok {
+		return &Choice{Item: it, Track: primary}
 	}
 	first, seen := r.First[ep]
 	if !seen {
@@ -441,14 +543,14 @@ func (r Result) Choose(ep float64, primary *Track, wait time.Duration, now time.
 		if !ok {
 			continue
 		}
-		// 还没有主源（第一集刚出）时，最高优先级的来源不用等。
-		if primary == nil && t.Tier == 0 {
-			return &Choice{Item: it, Track: t}
+		w := wait
+		if primary == nil {
+			w = firstWait(t, wait)
 		}
-		if till := first.Add(wait); now.Before(till) {
+		if till := first.Add(w); now.Before(till) {
 			return &Choice{WaitTill: till}
 		}
-		return &Choice{Item: it, Track: t, Fallback: primary != nil}
+		return &Choice{Item: it, Track: t, Fallback: true}
 	}
 	return nil
 }

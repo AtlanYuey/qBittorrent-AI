@@ -21,12 +21,28 @@ import (
 
 const UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ZhuiFan/1.0"
 
-var current atomic.Pointer[url.URL]
+var (
+	current  atomic.Pointer[url.URL]
+	fixed    atomic.Bool  // true 表示用户指定了代理或不用代理
+	lastRead atomic.Int64 // 上次读取系统代理的时间
+)
+
+// proxyNow 返回当前代理。跟随系统时每 20 秒重读一次，代理软件开关后不用重启程序。
+func proxyNow() *url.URL {
+	if !fixed.Load() {
+		now := time.Now().Unix()
+		if last := lastRead.Load(); now-last >= 20 && lastRead.CompareAndSwap(last, now) {
+			current.Store(systemProxy())
+		}
+	}
+	return current.Load()
+}
 
 // SetProxy 设置访问外网用的代理。mode 为 "system"、"none" 或 "custom"。
 func SetProxy(mode, custom string) error {
 	switch mode {
 	case "none":
+		fixed.Store(true)
 		current.Store(nil)
 		return nil
 	case "custom":
@@ -34,9 +50,11 @@ func SetProxy(mode, custom string) error {
 		if err != nil {
 			return err
 		}
+		fixed.Store(true)
 		current.Store(u)
 		return nil
 	default:
+		fixed.Store(false)
 		current.Store(systemProxy())
 		return nil
 	}
@@ -44,7 +62,7 @@ func SetProxy(mode, custom string) error {
 
 // ProxyLabel 返回当前代理地址，未使用代理时为空。
 func ProxyLabel() string {
-	if u := current.Load(); u != nil {
+	if u := proxyNow(); u != nil {
 		return u.Scheme + "://" + u.Host
 	}
 	return ""
@@ -69,11 +87,25 @@ func parseProxy(s string) (*url.URL, error) {
 	return nil, fmt.Errorf("不支持的代理类型：%s", u.Scheme)
 }
 
+// local 判断是不是本机或局域网地址，这些不走代理。
+func local(host string) bool {
+	if host == "localhost" || strings.HasSuffix(host, ".local") || !strings.ContainsAny(host, ".:") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast())
+}
+
 // Client 访问外网（会走代理）。
 var Client = &http.Client{
 	Timeout: 40 * time.Second,
 	Transport: &http.Transport{
-		Proxy:                 func(*http.Request) (*url.URL, error) { return current.Load(), nil },
+		Proxy: func(r *http.Request) (*url.URL, error) {
+			if local(r.URL.Hostname()) {
+				return nil, nil
+			}
+			return proxyNow(), nil
+		},
 		DialContext:           (&net.Dialer{Timeout: 12 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		TLSHandshakeTimeout:   12 * time.Second,
 		ResponseHeaderTimeout: 30 * time.Second,
@@ -189,7 +221,7 @@ func PostJSON(ctx context.Context, u string, header map[string]string, in, out a
 // DialContext 给 Telegram 这类 TCP 连接用，支持 socks5 和 http 代理。
 func DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
 	d := &net.Dialer{Timeout: 12 * time.Second}
-	p := current.Load()
+	p := proxyNow()
 	if p == nil {
 		return d.DialContext(ctx, network, addr)
 	}

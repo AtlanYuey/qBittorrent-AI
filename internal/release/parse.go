@@ -309,3 +309,39 @@ func EpisodeFromFile(name string) float64 {
 	in.parseEpisode(name)
 	return in.Episode
 }
+
+var reNameEnd = rx(`\s[-–]\s*\d|\s*\bS\d{1,2}\s*E\d|\s*\bS\d{1,2}\b|[\[【(（]|第\s*\d+|\s\d{2,3}\s*$`)
+
+// LatinNames 从标题里取出罗马音或英文番名，例如
+// “[Nix-Raws] FX战士久留美 / FX Senshi Kurumi-chan S01E12 [CR…]” → “FX Senshi Kurumi-chan”。
+func LatinNames(title string) []string {
+	s := title
+	for {
+		m := reLeadGroup.FindString(s)
+		if m == "" {
+			break
+		}
+		s = strings.TrimSpace(s[len(m):])
+	}
+	var out []string
+	for _, p := range strings.FieldsFunc(s, func(r rune) bool { return r == '/' || r == '／' || r == '|' }) {
+		if m := reNameEnd.FindStringIndex(p); m != nil {
+			p = p[:m[0]]
+		}
+		p = strings.TrimSpace(p)
+		letters := 0
+		ok := true
+		for _, r := range p {
+			switch {
+			case r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z':
+				letters++
+			case r > 0x2E80: // 含中日文
+				ok = false
+			}
+		}
+		if ok && letters >= 8 && strings.Contains(p, " ") {
+			out = append(out, p)
+		}
+	}
+	return out
+}

@@ -179,8 +179,10 @@ func (c *Client) Add(ctx context.Context, magnet string, torrent []byte, o AddOp
 		f("category", o.Category)
 		f("tags", strings.Join(o.Tags, ","))
 		f("contentLayout", "NoSubfolder")
-		f("paused", "false")  // 4.x
-		f("stopped", "false") // 5.x
+		// 上传 .torrent 时元数据已经齐了，stopCondition 不起作用，直接以停止状态添加。
+		stop := strconv.FormatBool(o.StopAtMetadata && torrent != nil)
+		f("paused", stop)  // 4.x
+		f("stopped", stop) // 5.x
 		f("ratioLimit", strconv.FormatFloat(limit(o.Ratio), 'f', -1, 64))
 		f("seedingTimeLimit", strconv.Itoa(limit(o.SeedMinutes)))
 		if o.StopAtMetadata {
@@ -216,7 +218,9 @@ type Torrent struct {
 }
 
 // Done 表示文件已下载完。
-func (t Torrent) Done() bool { return t.Progress >= 1 && t.State != "checkingUP" && t.State != "moving" }
+func (t Torrent) Done() bool {
+	return t.Progress >= 1 && t.State != "checkingUP" && t.State != "moving"
+}
 
 // Failed 表示任务出错。
 func (t Torrent) Failed() bool { return t.State == "error" || t.State == "missingFiles" }

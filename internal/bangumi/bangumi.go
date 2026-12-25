@@ -14,7 +14,11 @@ import (
 	"github.com/AtlanYuey/qBittorrent-AI/internal/zh"
 )
 
-const base = "https://api.bgm.tv"
+// base 是接口地址，测试时会换成本地服务。
+var base = "https://api.bgm.tv"
+
+// SetBase 更换接口地址。
+func SetBase(u string) { base = u }
 
 // Subject 是一部番。
 type Subject struct {

@@ -154,3 +154,6 @@ func Rank(n Name, videoSource string) int {
 	}
 	return s
 }
+
+// StripSeason 去掉番名里的季数。
+func StripSeason(s string) string { return strings.TrimSpace(reSeasonWord.ReplaceAllString(s, " ")) }

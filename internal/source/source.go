@@ -161,7 +161,10 @@ func Fetch(ctx context.Context, q Query, enabled func(string) bool) (items []Ite
 
 // ---- AnimeGarden ----
 
-const agBase = "https://api.animes.garden/resources"
+var agBase = "https://api.animes.garden/resources"
+
+// SetAnimeGarden 更换接口地址，测试用。
+func SetAnimeGarden(u string) { agBase = u }
 
 type agResp struct {
 	Resources []struct {
