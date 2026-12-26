@@ -24,6 +24,7 @@ type Info struct {
 	Source     string  `json:"source"` // CR、B-Global、Baha……，未标明时为空
 	Resolution int     `json:"resolution"`
 	Codec      string  `json:"codec"`
+	Ten        bool    `json:"ten"` // 10bit
 	Container  string  `json:"container"`
 	SubForm    SubForm `json:"subForm"`
 	CHS        bool    `json:"chs"`
@@ -62,6 +63,12 @@ var (
 	reHEVC = rx(`\b(hevc|x265|h\.?\s?265)\b`)
 	reAV1  = rx(`\bav1\b`)
 
+	reTen = rx(`10[\s-]*bits?\b|\bhi10p?\b|\bma10p?\b`)
+
+	reTracks = rx(`\b(?:srt|ass)\s*[x×]\s*(\d)\b`) // SRTx2：内封两条字幕，按惯例是简体和繁体
+	reMonth  = rx(`^\s*(?:20\d\d年)?\d{1,2}\s*月(?:新?番)?\s*$`)
+	reBare   = rx(`\s(\d{2,3})\s*(?:END|FIN|[（(]\s*(?:完结|完結|完|END)\s*[)）])?\s*(?:[\[【]|$)`)
+
 	reDub = rx(`english[\s-]*dub|\bdubbed\b|国语配音|粤语|中配|泰語版|泰语版`)
 	reTV  = rx(`\b(BS\d*|AT-?X|MX|TVRip|HDTV|NHK\w*|MPEG2|BS-TBS|CX|TBS|EX)\b|TV\s+\d{3,4}p`)
 
@@ -96,6 +103,9 @@ var sources = []struct {
 var groupSource = map[string]string{
 	"subsplease": "CR", "erairaws": "CR", "nixraws": "CR", "ani": "Baha",
 }
+
+// 同一个组的不同写法。种子标题写“黒ネズミたち”，文件名写“Dynamis One”。
+var sameGroup = map[string]string{"dynamisone": "黒ネズミたち"}
 
 func atof(s string) float64 { f, _ := strconv.ParseFloat(s, 64); return f }
 func atoi(s string) int     { n, _ := strconv.Atoi(s); return n }
@@ -154,6 +164,11 @@ func Parse(title string) Info {
 	if m := reLeadGroup.FindStringSubmatch(t); m != nil {
 		in.Group = strings.TrimSpace(m[1])
 		rest = t[len(m[0]):]
+		if reMonth.MatchString(in.Group) {
+			in.Group = "" // “【10月】番名”，不是组名
+		} else if x := sameGroup[zh.Key(in.Group)]; x != "" {
+			in.Group = x
+		}
 	} else if m := reTailGroup.FindStringSubmatch(t); m != nil {
 		in.Group = m[1]
 	}
@@ -183,6 +198,7 @@ func Parse(title string) Info {
 	case reAVC.MatchString(rest):
 		in.Codec = "AVC"
 	}
+	in.Ten = reTen.MatchString(rest)
 	if in.Container == "" {
 		up := strings.ToUpper(rest)
 		if strings.Contains(up, "MKV") {
@@ -205,6 +221,13 @@ func Parse(title string) Info {
 	in.Multi = reMulti.MatchString(rest)
 	in.CHS = reCHS.MatchString(rest)
 	in.CHT = reCHT.MatchString(rest)
+	if m := reTracks.FindStringSubmatch(rest); m != nil {
+		in.SubForm = SubSoft
+		if !in.CHS && !in.CHT {
+			in.CHS, in.CHT = true, atoi(m[1]) > 1
+		}
+		return in
+	}
 	switch {
 	case reHard.MatchString(rest):
 		in.SubForm = SubHard
@@ -272,6 +295,9 @@ func (in *Info) parseEpisode(s string) {
 		}
 	}
 	if m := reEP.FindStringSubmatch(s); m != nil && set(m[1], m[2]) {
+		return
+	}
+	if m := reBare.FindStringSubmatch(s); m != nil && set(m[1], "") {
 		return
 	}
 	// 只写了 S01、没有集数：整季包。

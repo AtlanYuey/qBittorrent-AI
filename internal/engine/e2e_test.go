@@ -313,7 +313,7 @@ func TestEndToEnd(t *testing.T) {
 	}
 	now := d(10, 26, 12)
 	e.now = func() time.Time { return now }
-	e.Fetch = func(context.Context, source.Query, func(string) bool) ([]source.Item, map[string]error) {
+	e.Fetch = func(context.Context, source.Query, []source.Site) ([]source.Item, map[string]error) {
 		mu.Lock()
 		defer mu.Unlock()
 		out := append([]source.Item(nil), items...)

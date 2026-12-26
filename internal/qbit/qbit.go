@@ -234,6 +234,15 @@ func (c *Client) List(ctx context.Context, tag string) (map[string]Torrent, erro
 	return decodeList(b)
 }
 
+// All 列出 qBittorrent 里的全部任务，包括用户自己加的。
+func (c *Client) All(ctx context.Context) (map[string]Torrent, error) {
+	b, err := c.call(ctx, "GET", "torrents/info", nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	return decodeList(b)
+}
+
 // Get 查一个任务，不存在时 ok 为 false。
 func (c *Client) Get(ctx context.Context, hash string) (Torrent, bool, error) {
 	b, err := c.call(ctx, "GET", "torrents/info", url.Values{"hashes": {hash}}, nil)
@@ -311,6 +320,12 @@ func (c *Client) Start(ctx context.Context, hash string) error {
 	if errors.As(err, &ae) && ae.Code == 404 {
 		_, err = c.call(ctx, "POST", "torrents/resume", v, nil)
 	}
+	return err
+}
+
+// SetLocation 把任务（连同文件）移到另一个文件夹。
+func (c *Client) SetLocation(ctx context.Context, hash, dir string) error {
+	_, err := c.call(ctx, "POST", "torrents/setLocation", url.Values{"hashes": {hash}, "location": {dir}}, nil)
 	return err
 }
 

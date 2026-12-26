@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -19,7 +20,7 @@ import (
 	"golang.org/x/net/proxy"
 )
 
-const UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AY-Anime/2.0"
+const UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AY-Anime/2.1"
 
 var (
 	current  atomic.Pointer[url.URL]
@@ -159,15 +160,66 @@ func once(ctx context.Context, u string) (body []byte, retry bool, err error) {
 		return nil, true, Friendly(req.URL.Host, err)
 	}
 	if resp.StatusCode/100 != 2 {
-		return nil, resp.StatusCode >= 500 || resp.StatusCode == 429, &StatusError{req.URL.Host, resp.StatusCode}
+		return nil, resp.StatusCode >= 500, statusError(resp)
 	}
 	return b, false, nil
 }
 
 // StatusError 是站点返回的非 2xx 状态。
 type StatusError struct {
-	Host string
-	Code int
+	Host  string
+	Code  int
+	After time.Duration // 对方要求多久以后再来，没说时为 0
+}
+
+func statusError(r *http.Response) *StatusError {
+	e := &StatusError{Host: r.Request.URL.Host, Code: r.StatusCode}
+	if v := strings.TrimSpace(r.Header.Get("Retry-After")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			e.After = time.Duration(n) * time.Second
+		} else if t, err := http.ParseTime(v); err == nil {
+			e.After = max(0, time.Until(t))
+		}
+	}
+	return e
+}
+
+// Open 请求一次，不重试，返回可以边下边读的内容。
+func Open(ctx context.Context, u string) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", UserAgent)
+	resp, err := Client.Do(req)
+	if err != nil {
+		return nil, Friendly(req.URL.Host, err)
+	}
+	if resp.StatusCode/100 != 2 {
+		resp.Body.Close()
+		return nil, statusError(resp)
+	}
+	return resp.Body, nil
+}
+
+// OpenJSON 请求一次并解析 JSON，不重试。
+func OpenJSON(ctx context.Context, u string, out any) error {
+	b, err := Open(ctx, u)
+	if err != nil {
+		return err
+	}
+	defer b.Close()
+	if err := json.NewDecoder(io.LimitReader(b, 32<<20)).Decode(out); err != nil {
+		return fmt.Errorf("%s 返回的内容读不懂", hostOf(u))
+	}
+	return nil
+}
+
+func hostOf(u string) string {
+	if x, err := url.Parse(u); err == nil {
+		return x.Host
+	}
+	return u
 }
 
 func (e *StatusError) Error() string { return fmt.Sprintf("%s 返回 HTTP %d", e.Host, e.Code) }
@@ -218,6 +270,9 @@ func PostJSON(ctx context.Context, u string, header map[string]string, in, out a
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if resp.StatusCode == 429 || resp.StatusCode == 503 {
+		return statusError(resp)
+	}
 	if resp.StatusCode/100 != 2 {
 		msg := string(body)
 		if len(msg) > 300 {

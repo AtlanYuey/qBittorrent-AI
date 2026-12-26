@@ -218,7 +218,7 @@ func (e *Engine) setupBatch(ctx context.Context, q *qbit.Client, sh *Show, x *Ep
 			s.Bad = append(s.Bad, x.Hash)
 			for _, y := range s.Eps {
 				if y.Hash == x.Hash {
-					*y = Ep{N: y.N, State: EpWaiting}
+					*y = Ep{N: y.N, State: EpWaiting, Born: y.Born}
 				}
 			}
 			s.NextCheck = time.Time{}

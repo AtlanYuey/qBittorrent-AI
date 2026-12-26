@@ -59,6 +59,7 @@ func TestParseList(t *testing.T) {
 		{"我要追《久留美》", "", false},
 		{"最近有哪些新番值得看", "", false},
 		{"你好\n推荐一下新番", "", false},
+		{"新番清单\n久留美 | くるみ | 2026-10 | 1\n芙莉莲 | | 2026-01 | 2\n以上", "久留美/くるみ/2026-10/1;芙莉莲//2026-01/2", true},
 		{Template, "", true},
 		{Template + "\n\nAY-ANIME v1\n久留美 | | 2026-10 |\nEND", "久留美//2026-10/", true},
 	}
@@ -194,7 +195,7 @@ func TestChatAI(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.now = func() time.Time { return time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC) }
-	e.Fetch = func(context.Context, source.Query, func(string) bool) ([]source.Item, map[string]error) {
+	e.Fetch = func(context.Context, source.Query, []source.Site) ([]source.Item, map[string]error) {
 		return nil, nil
 	}
 

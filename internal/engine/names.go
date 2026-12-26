@@ -117,5 +117,9 @@ func DisplayName(s bangumi.Subject, typed string) string {
 	if typed != "" && zh.Key(typed) == zh.Key(s.Title()) {
 		return typed
 	}
+	// 刚公布的番在 Bangumi 上常常还没有中文名，用户写了中文就用用户的。
+	if s.NameCN == "" && zh.Han(typed) {
+		return typed
+	}
 	return s.Title()
 }

@@ -55,7 +55,9 @@ type Engine struct {
 	// StartQB 在 qBittorrent 没运行时尝试启动它，返回是否启动了。
 	StartQB func() bool
 	// Fetch 查询资源站，测试时可替换。
-	Fetch func(ctx context.Context, q source.Query, enabled func(string) bool) ([]source.Item, map[string]error)
+	Hub    *source.Hub
+	Fetch  func(context.Context, source.Query, []source.Site) ([]source.Item, map[string]error)
+	Latest func(context.Context, []source.Site) []source.Item
 
 	mu        sync.Mutex
 	qb        *qbit.Client
@@ -63,11 +65,16 @@ type Engine struct {
 	live      map[string]qbit.Torrent
 	qbErr     string
 	qbVer     string
-	siteErr   map[string]string
+	siteErr   map[string]string // 已经提醒过用户的
+	force     map[string]bool   // 用户点了“检查更新”，各站都重新搜一遍
+	fedAt     time.Time
+	dirMu     sync.Mutex
+	placed    map[int]string // 番 → 已经处理好的文件夹，由 dirMu 保护
 	locks     map[string]*sync.Mutex
 	startQBAt time.Time // 最早什么时候可以再次尝试启动 qBittorrent
 	wake      chan struct{}
 	wakeSub   chan struct{}
+	wakeFeed  chan struct{}
 	now       func() time.Time
 	watchers  map[chan struct{}]bool
 }
@@ -78,8 +85,9 @@ func New(dir string, cfg *config.Store, t Telegram) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &Engine{cfg: cfg, db: db, tg: t, Fetch: source.Fetch, live: map[string]qbit.Torrent{}, siteErr: map[string]string{},
+	e := &Engine{cfg: cfg, db: db, tg: t, Hub: source.NewHub(), live: map[string]qbit.Torrent{}, siteErr: map[string]string{}, force: map[string]bool{}, placed: map[int]string{}, wakeFeed: make(chan struct{}, 1),
 		locks: map[string]*sync.Mutex{}, wake: make(chan struct{}, 1), wakeSub: make(chan struct{}, 1), now: time.Now, watchers: map[chan struct{}]bool{}}
+	e.Fetch, e.Latest = e.Hub.Find, e.Hub.Latest
 	e.Chat = openChat(dir, e)
 	return e, nil
 }
@@ -191,6 +199,8 @@ func (e *Engine) Run(ctx context.Context) {
 			}
 		}()
 	}
+	go e.missingDirs(ctx)
+	loop(20*time.Second, e.wakeFeed, e.feeds)
 	loop(20*time.Second, e.wake, e.checkDue)
 	loop(8*time.Second, nil, e.Monitor)
 	loop(30*time.Second, e.wakeSub, e.subtitlesDue)
@@ -252,7 +262,7 @@ func (e *Engine) editEp(id string, n float64, f func(*Ep)) {
 }
 
 func (e *Engine) prefs(c config.Config) picker.Prefs {
-	return picker.Prefs{Order: c.Order, Groups: c.Groups, Block: c.Block, HasTelegram: e.tg != nil && e.tg.Ready() && c.Subtitle.Enabled}
+	return picker.Prefs{Order: c.Order, Rippers: c.Rippers, Groups: c.Groups, Block: c.Block, HasTelegram: e.tg != nil && e.tg.Ready() && c.Subtitle.Enabled}
 }
 
 func matcher(sh *Show) *picker.Matcher {
@@ -279,25 +289,29 @@ func (e *Engine) Check(ctx context.Context, id string) {
 		}
 	}
 	m := matcher(sh)
-	enabled := func(s string) bool { return slices.Contains(c.Sites, s) }
-	items, errs := e.Fetch(ctx, source.Query{SubjectID: sh.Subject.ID, Names: m.SearchNames()}, enabled)
+	sites := c.Sites()
+	query := func() source.Query {
+		m := m
+		return source.Query{SubjectID: sh.Subject.ID, Names: m.SearchNames(), Age: e.searchAge(sh), Match: m.OK}
+	}
+	items, errs := e.Fetch(ctx, query(), sites)
 	if names := m.Learn(items); len(names) > 0 {
 		// 学到了新的罗马音写法：记下来，再搜一遍（Nyaa 上只有罗马音标题）。
 		sh.Learned = append(sh.Learned, names...)
 		e.edit(id, func(x *Show) { x.Learned = sh.Learned })
 		m = matcher(sh)
-		if more, errs2 := e.Fetch(ctx, source.Query{SubjectID: sh.Subject.ID, Names: m.SearchNames()}, enabled); len(more) >= len(items) {
+		if more, errs2 := e.Fetch(ctx, query(), sites); len(more) >= len(items) {
 			items, errs = more, errs2
 		}
 	}
-	e.noteSites(c.Sites, errs)
+	e.noteSites(sites)
 	if ctx.Err() != nil {
 		return
 	}
 	if len(items) == 0 {
 		note := "还没有任何资源，会持续检查"
 		if len(errs) > 0 {
-			note = "资源站暂时连不上，会自动重试"
+			note = "有资源站暂时读不到，会自动重试"
 		}
 		e.edit(id, func(x *Show) { x.Note, x.LastCheck, x.NextCheck = note, now, now.Add(e.interval(x, c, now)) })
 		return
@@ -311,7 +325,8 @@ func (e *Engine) Check(ctx context.Context, id string) {
 
 	res := picker.Analyze(items, m, e.prefs(c), now)
 	wait := time.Duration(c.WaitHours * float64(time.Hour))
-	primary := e.lockPrimary(sh, res, wait, now, len(errs) == 0)
+	e.learnRippers(sh, res, c)
+	primary := e.lockPrimary(sh, res, wait, now, errs)
 
 	eps := map[float64]bool{}
 	for n := range res.First {
@@ -430,7 +445,7 @@ func (e *Engine) Check(ctx context.Context, id string) {
 }
 
 // lockPrimary 决定主源，需要时更换，并返回它在本次结果里的线路。
-func (e *Engine) lockPrimary(sh *Show, res picker.Result, wait time.Duration, now time.Time, allSites bool) *picker.Track {
+func (e *Engine) lockPrimary(sh *Show, res picker.Result, wait time.Duration, now time.Time, errs map[string]error) *picker.Track {
 	cur := func() *picker.Track {
 		if sh.Primary == nil {
 			return nil
@@ -447,7 +462,7 @@ func (e *Engine) lockPrimary(sh *Show, res picker.Result, wait time.Duration, no
 	}()
 	best := res.Best()
 	set := func(t *picker.Track, why string) *picker.Track {
-		s := Source{Key: t.Key, Group: t.Group, Source: t.Source, Sub: t.Sub, Resolution: t.Resolution}
+		s := Source{Key: t.Key, Group: t.Group, Source: t.Source, Sub: t.Sub, Resolution: t.Resolution, Sites: sitesOf(t)}
 		old := sh.Primary
 		sh.Primary = &s
 		e.edit(sh.ID, func(x *Show) { x.Primary, x.Pinned = &s, false })
@@ -465,8 +480,23 @@ func (e *Engine) lockPrimary(sh *Show, res picker.Result, wait time.Duration, no
 		}
 		return nil
 	}
-	if sh.Pinned || best == nil || !allSites {
-		return cur // 有站点没连上时信息不全，不做换源判断
+	if cur != nil {
+		if l := sitesOf(cur); !slices.Equal(l, sh.Primary.Sites) {
+			e.edit(sh.ID, func(x *Show) {
+				if x.Primary != nil {
+					x.Primary.Sites = l
+				}
+			})
+			sh.Primary.Sites = l
+		}
+	}
+	// 主源所在的站读不到时信息不全，不做换源判断。
+	blind := len(errs) > 0 && len(sh.Primary.Sites) == 0
+	for _, s := range sh.Primary.Sites {
+		blind = blind || errs[s] != nil
+	}
+	if sh.Pinned || best == nil || blind {
+		return cur
 	}
 	if cur == nil || res.Dead(cur, now) {
 		if cur != best && res.Lockable(best, wait, now) {
@@ -475,8 +505,13 @@ func (e *Engine) lockPrimary(sh *Show, res picker.Result, wait time.Duration, no
 		return cur
 	}
 	// 开播前三集是观察期，出现明显更好的来源就换，之后不再动。
-	if len(res.First) <= 3 && best != cur && best.Tier < cur.Tier && res.Lockable(best, wait, now) {
-		return set(best, "出现了优先级更高的来源")
+	if len(res.First) <= 3 && best != cur && res.Lockable(best, wait, now) {
+		switch {
+		case best.Tier < cur.Tier, best.Tier == cur.Tier && best.Rank < cur.Rank:
+			return set(best, "出现了优先级更高的来源")
+		case best.Tier == cur.Tier && best.Rank == cur.Rank && best.Quality > cur.Quality*1.3 && best.Score >= cur.Score+15:
+			return set(best, "出现了画面更精细的来源")
+		}
 	}
 	return cur
 }
@@ -570,26 +605,6 @@ func (e *Engine) interval(sh *Show, c config.Config, now time.Time) time.Duratio
 	return normal
 }
 
-func (e *Engine) noteSites(sites []string, errs map[string]error) {
-	type ev struct{ level, text string }
-	var out []ev
-	e.mu.Lock()
-	for _, s := range sites {
-		err := errs[s]
-		if err != nil && e.siteErr[s] == "" {
-			out = append(out, ev{"warn", fmt.Sprintf("%s 连不上，先用其他站点：%v", s, err)})
-			e.siteErr[s] = err.Error()
-		} else if err == nil && e.siteErr[s] != "" {
-			out = append(out, ev{"info", s + " 已恢复"})
-			delete(e.siteErr, s)
-		}
-	}
-	e.mu.Unlock()
-	for _, x := range out {
-		e.Log(x.level, "", "%s", x.text)
-	}
-}
-
 // add 把一集交给 qBittorrent。
 func (e *Engine) add(ctx context.Context, sh *Show, n float64, ch *picker.Choice, c config.Config) error {
 	it := ch.Item
@@ -632,6 +647,9 @@ func (e *Engine) add(ctx context.Context, sh *Show, n float64, ch *picker.Choice
 		x.State, x.Hash, x.Title, x.Info, x.Published, x.Note = EpDownloading, it.Hash, it.Title, it.Info, it.Published, ""
 		x.Fallback, x.Batch, x.BatchSet, x.Adopted = ch.Fallback, ch.Batch, false, adopted
 		x.Added, x.Moved, x.Progress, x.WaitTill = now, now, 0, time.Time{}
+		if x.Born.IsZero() {
+			x.Born = born(it.Published, now)
+		}
 	}
 	e.edit(sh.ID, func(s *Show) {
 		k := EpKey(n)
@@ -678,11 +696,19 @@ func (e *Engine) Add(ctx context.Context, subjectID int, typed string, from floa
 			break
 		}
 	}
-	sh.Dir = filepath.Join(c.Root, ShowDir(c.PathTemplate, s, sh.Name, now))
+	// 用户可能已经建好了文件夹，只是译名不一样。
+	p := subjectSpot(s, typed)
+	e.place(ctx, []*spot{p})
+	if sh.Dir = p.dir; p.err != nil {
+		return nil, fmt.Errorf("无法创建文件夹 %s：%v", p.dir, p.err)
+	}
+	if n := filepath.Base(p.dir); p.rest == "" && zh.Key(n) == zh.Key(sh.Name) {
+		sh.Name = n
+	}
 	clash := ""
 	e.db.view(func(st *State) {
 		for _, x := range st.Shows {
-			if strings.EqualFold(x.Dir, sh.Dir) {
+			if x.ID != id && strings.EqualFold(x.Dir, sh.Dir) {
 				clash = x.Name
 			}
 		}
@@ -696,8 +722,27 @@ func (e *Engine) Add(ctx context.Context, subjectID int, typed string, from floa
 	return clone(sh), nil
 }
 
-// CheckNow 立刻检查；id 为空时检查全部。
+// CheckNow 立刻到各个资源站重新找一遍；id 为空时检查全部。
 func (e *Engine) CheckNow(id string) {
+	e.mu.Lock()
+	e.db.view(func(s *State) {
+		for k := range s.Shows {
+			if id == "" || k == id {
+				e.force[k] = true
+			}
+		}
+	})
+	e.fedAt = time.Time{}
+	e.mu.Unlock()
+	select {
+	case e.wakeFeed <- struct{}{}:
+	default:
+	}
+	e.Recheck(id)
+}
+
+// Recheck 用已经读到的资源重新判断一遍，设置改变后用。
+func (e *Engine) Recheck(id string) {
 	e.save(func(s *State) {
 		for k, sh := range s.Shows {
 			if id == "" || k == id {
@@ -729,7 +774,7 @@ func (e *Engine) Switch(id, key string) error {
 	}
 	for _, t := range sh.Tracks {
 		if t.Key == key {
-			src := &Source{Key: t.Key, Group: t.Group, Source: t.Source, Sub: t.Sub, Resolution: t.Resolution}
+			src := &Source{Key: t.Key, Group: t.Group, Source: t.Source, Sub: t.Sub, Resolution: t.Resolution, Sites: sitesOf(t)}
 			e.edit(id, func(s *Show) {
 				s.Primary, s.Pinned, s.NextCheck = src, true, time.Time{}
 				for _, x := range s.Eps {
@@ -769,7 +814,7 @@ func (e *Engine) Redo(ctx context.Context, id string, n float64, other bool) err
 		} else {
 			s.Bad = slices.DeleteFunc(s.Bad, func(h string) bool { return h == x.Hash })
 		}
-		s.Eps[EpKey(n)] = &Ep{N: n, State: EpWaiting}
+		s.Eps[EpKey(n)] = &Ep{N: n, State: EpWaiting, Born: x.Born}
 		s.Finished, s.NextCheck = false, time.Time{}
 	})
 	e.Log("info", sh.Name, "重新下载第 %s 集", EpLabel(n))

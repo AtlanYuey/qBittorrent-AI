@@ -25,6 +25,15 @@ func TestParse(t *testing.T) {
 		{"FX战士久留美 日英双语多国字幕 FX Fighter Kurumi chan S01 1080p CR WEB-DL DUAL AAC2.0 H.264 Dual-Audio Multi-Subs-VARYG", "VARYG|CR|1080|内封||1|-1|v1|true"},
 		{"[AnoZu] FX Fighter Kurumi-chan S01 1080p CR WEB-DL Dual-Audio DDP 2.0 H.264 | FX Senshi Kurumi-chan (Batch)", "AnoZu|CR|1080|||1|-1|v1|true"},
 		{"[LoliHouse] 某番 / Foo - 01-12 [WebRip 1080p HEVC-10bit AAC][简繁内封字幕][Fin]", "LoliHouse||1080|内封|S+T|0|-1|v1|true"},
+		// 用户 qBittorrent 里的真实文件名。
+		{"[TV版&完全无修版] 与暗黑召唤师秘密恋爱中 - 12 END [简／繁] (1080p H.264 AAC SRTx2)", "TV版&完全无修版||1080|内封|S+T|0|12|v1|false"},
+		{"[Dynamis One] Chiifuyo - 12 (B-Global 1920x1080 HEVC AAC MKV) [2531E3D9].mkv", "黒ネズミたち|B-Global|1080|||0|12|v1|false"},
+		{"[LoliHouse] Romelia Senki - 12 [WebRip 1080p HEVC-10bit AAC ASSx2].mkv", "LoliHouse||1080|内封|S+T|0|12|v1|false"},
+		{"[LoliHouse] Saikyosoubi - 12 [WebRip 1080p HEVC-10bit AAC SRTx2].mkv", "LoliHouse||1080|内封|S+T|0|12|v1|false"},
+		{"【10月】与暗黑召唤师秘密恋爱中 12（完结）【完全无修版】.mkv", "||0|||0|12|v1|false"},
+		{"[Dynamis One] Yozakura-san Chi no Daisakusen 2nd Season - 50 (Baha 1920x1080 AVC AAC MP4) [11111111].mp4", "黒ネズミたち|Baha|1080|内嵌|T|2|50|v1|false"},
+		{"[TV版&无修版] 学生会也有洞！ - EP11 [简／繁] (1080p H.264 AAC SRTx2)", "TV版&无修版||1080|内封|S+T|0|11|v1|false"},
+		{"[Dynamis One] Horemajo - 11 (CR 1920x1080 AVC AAC MKV) [3F7FE827].mkv", "黒ネズミたち|CR|1080|||0|11|v1|false"},
 		{"[某组][某番][01-12 END][1080p][简体内嵌]", "某组||1080|内嵌|S|0|-1|v1|true"},
 	}
 	for _, c := range cases {
@@ -49,6 +58,9 @@ func TestParse(t *testing.T) {
 	}
 	if !Parse("[shincaps] FX Senshi Kurumi-chan - 12 (BS11 1920x1080 MPEG2 AAC).ts").TVRaw {
 		t.Error("应识别为电视录制")
+	}
+	if !Parse("[LoliHouse] Foo - 12 [WebRip 1080p HEVC-10bit AAC ASSx2].mkv").Ten || Parse("[X] Foo - 10 [1080p AVC]").Ten {
+		t.Error("10bit 识别错误")
 	}
 	if n := SeasonOf("重生者的魔法一定要特別 第二季"); n != 2 {
 		t.Error("季数", n)

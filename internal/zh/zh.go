@@ -56,6 +56,18 @@ func Key(s string) string {
 	return b.String()
 }
 
+// Han 判断是不是中文写的名字：有汉字、没有假名。
+func Han(s string) bool {
+	han := false
+	for _, r := range s {
+		if unicode.In(r, unicode.Hiragana, unicode.Katakana) {
+			return false
+		}
+		han = han || unicode.Is(unicode.Han, r)
+	}
+	return han
+}
+
 // Script 判断一段中文是简体还是繁体。返回 "chs"、"cht" 或 ""（不是中文 / 无法判断）。
 func Script(s string) string {
 	load()

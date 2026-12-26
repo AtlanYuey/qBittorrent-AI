@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/AtlanYuey/qBittorrent-AI/internal/ass"
 	"github.com/AtlanYuey/qBittorrent-AI/internal/picker"
@@ -51,6 +53,37 @@ func (s *Secret) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// Feed 是用户添加的资源站。
+type Feed struct {
+	Name string `json:"name"`
+	URL  string `json:"url"` // RSS 地址，里面可以有 {q}
+}
+
+// AllSites 返回内置的和用户添加的全部资源站。
+func (c Config) AllSites() []source.Site {
+	l := slices.Clone(source.Builtin)
+	for _, f := range c.Feeds {
+		l = append(l, source.Custom(f.Name, f.URL))
+	}
+	return l
+}
+
+// Sites 返回打开着的资源站。
+func (c Config) Sites() []source.Site {
+	return slices.DeleteFunc(c.AllSites(), func(s source.Site) bool { return slices.Contains(c.SitesOff, s.Name) })
+}
+
+// Zone 返回更新表用的时区。
+func (c Config) Zone() *time.Location {
+	switch c.DayZone {
+	case "jst":
+		return time.FixedZone("JST", 9*3600)
+	case "local":
+		return time.Local
+	}
+	return time.FixedZone("CST", 8*3600)
+}
+
 // Config 是全部设置。
 type Config struct {
 	Port         int    `json:"port"`
@@ -70,12 +103,18 @@ type Config struct {
 	FileTemplate string `json:"fileTemplate"` // {title} S{season}E{ep}
 
 	Order       []string `json:"order"`
-	Groups      []string `json:"groups"`
+	Rippers     []string `json:"rippers"`    // 搬运组：CR、B-Global、Baha 片源的发布者，越靠前越优先
+	RippersNew  []string `json:"rippersNew"` // 自动发现、用户还没排过的搬运组，彼此同级
+	Groups      []string `json:"groups"`     // 偏好的字幕组
 	Block       []string `json:"block"`
-	Sites       []string `json:"sites"`
+	SitesOff    []string `json:"sitesOff"`    // 关掉的资源站
+	Feeds       []Feed   `json:"feeds"`       // 用户自己添加的资源站
 	WaitHours   float64  `json:"waitHours"`   // 主源超过多久没更新就启用备用源
 	Upgrade     bool     `json:"upgrade"`     // 主源补发后换回主源
 	PollMinutes int      `json:"pollMinutes"` // 平时的检查间隔
+
+	DayZone string `json:"dayZone"` // 更新表按哪里的时间：cst、jst、local
+	DayEnd  int    `json:"dayEnd"`  // 一天算到几点，24～30，例如 26 表示凌晨 2 点前都算前一天
 
 	SeedRatio float64 `json:"seedRatio"` // <0 不限制
 	SeedDays  float64 `json:"seedDays"`  // <0 不限制
@@ -118,9 +157,10 @@ func Default() Config {
 	c.Port, c.LAN = 8686, true
 	c.QB.URL, c.QB.User = "http://127.0.0.1:8080", "admin"
 	c.PathTemplate, c.FileTemplate = "{year}-{month}/{title}", "{title} S{season}E{ep}"
-	c.Order = []string{"CR", "B-Global", "Baha", picker.TierFansub}
+	c.Order = []string{"CR", "B-Global", picker.TierFansub, "Baha"} // Baha 是繁体而且烧在画面里，排在简体字幕组后面
+	c.Rippers = []string{"黒ネズミたち", "ANi"}
 	c.Groups = []string{"喵萌奶茶屋", "北宇治字幕组", "桜都字幕组", "LoliHouse", "绿茶字幕组"}
-	c.Sites = append([]string(nil), source.Sites...)
+	c.DayZone, c.DayEnd = "cst", 30
 	c.WaitHours, c.Upgrade, c.PollMinutes = 6, true, 15
 	c.SeedRatio, c.SeedDays = 2, 7
 	c.Subtitle.Enabled = true
@@ -149,6 +189,16 @@ func (c *Config) Check() error {
 	}
 	if c.Root != "" && !filepath.IsAbs(c.Root) {
 		return errors.New("保存位置要填完整路径，例如 D:\\追番")
+	}
+	if c.DayEnd < 24 || c.DayEnd > 30 {
+		return errors.New("一天最早算到 24 点，最晚算到 30 点")
+	}
+	names := map[string]bool{}
+	for _, s := range c.AllSites() {
+		if s.Name == "" || names[s.Name] {
+			return errors.New("资源站的名称不能重复，也不能为空")
+		}
+		names[s.Name] = true
 	}
 	if c.WaitHours < 0 || c.WaitHours > 24*30 {
 		return errors.New("等待主源的时间不合理")
@@ -191,6 +241,16 @@ func Open(dir string) (*Store, error) {
 	if _ = json.Unmarshal(b, &raw); raw["web"] == nil {
 		s.c.Web = s.c.PasswordHash != ""
 	}
+	// 2.0 记的是打开的站，后来改成记关掉的，这样新增的站默认就会用上。
+	if raw["sitesOff"] == nil && raw["sites"] != nil {
+		var on []string
+		_ = json.Unmarshal(raw["sites"], &on)
+		for _, n := range []string{"AnimeGarden", "蜜柑计划", "Nyaa", "AniBT"} {
+			if !slices.Contains(on, n) {
+				s.c.SitesOff = append(s.c.SitesOff, n)
+			}
+		}
+	}
 	return s, nil
 }
 
@@ -198,22 +258,36 @@ func Open(dir string) (*Store, error) {
 func (s *Store) Get() Config {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	c := s.c
-	c.Order = append([]string(nil), c.Order...)
-	c.Groups = append([]string(nil), c.Groups...)
-	c.Block = append([]string(nil), c.Block...)
-	c.Sites = append([]string(nil), c.Sites...)
-	c.Subtitle.Channels = append([]string(nil), c.Subtitle.Channels...)
+	return s.c.copy()
+}
+
+func (c Config) copy() Config {
+	c.Order, c.Rippers, c.Groups, c.Block = slices.Clone(c.Order), slices.Clone(c.Rippers), slices.Clone(c.Groups), slices.Clone(c.Block)
+	c.RippersNew = slices.Clone(c.RippersNew)
+	c.SitesOff, c.Feeds, c.Subtitle.Channels = slices.Clone(c.SitesOff), slices.Clone(c.Feeds), slices.Clone(c.Subtitle.Channels)
 	return c
+}
+
+// Update 在现有设置上改几项。
+func (s *Store) Update(f func(*Config)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.c.copy()
+	f(&c)
+	return s.set(c)
 }
 
 // Set 检查并保存设置。
 func (s *Store) Set(c Config) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.set(c)
+}
+
+func (s *Store) set(c Config) error {
 	if err := c.Check(); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	b, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return err

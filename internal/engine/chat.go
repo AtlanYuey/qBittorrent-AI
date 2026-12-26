@@ -30,6 +30,7 @@ const (
 	ChatThink  = "think"  // AI 在想
 	ChatWrite  = "write"  // 正在回答
 	ChatSearch = "search" // 正在查找番剧
+	ChatFolder = "folder" // 正在整理文件夹
 	ChatError  = "error"
 )
 
@@ -54,6 +55,11 @@ type Found struct {
 	Pick    int               `json:"pick"` // 选中的条目编号
 	Show    string            `json:"show"` // 在追列表里的编号
 	Note    string            `json:"note"`
+	Dir     string            `json:"dir"`    // 文件夹的完整路径
+	Folder  string            `json:"folder"` // 文件夹的情况，给用户看
+	Made    bool              `json:"made"`   // 文件夹是程序刚建的
+
+	other []string // 查到的别名，只在比对文件夹时用
 }
 
 // Confirm 是需要用户点头才会执行的操作。
@@ -356,7 +362,7 @@ func (c *Chat) answer(ctx context.Context, id int64, text string, images []strin
 	multi := strings.Count(strings.TrimSpace(text), "\n") > 0
 	if len(list) > 0 && (sure && (multi || !ai.Enabled() && rule.Action == "add") || !ai.Enabled() && rule.Action == "add") {
 		c.edit(id, func(m *Msg) { m.Text = fmt.Sprintf("清单里有 %d 部，正在逐个查找。", len(list)) })
-		return c.find(ctx, id, list, reTrack.MatchString(text))
+		return c.find(ctx, id, list, reTrack.MatchString(text), true)
 	}
 	if ai.Enabled() {
 		err := c.talk(ctx, id, ai, text)
@@ -380,7 +386,7 @@ func (c *Chat) byRule(ctx context.Context, id int64, in Intent) error {
 		})
 		return nil
 	case in.Action == "add":
-		return c.find(ctx, id, []Want{in.Want}, true)
+		return c.find(ctx, id, []Want{in.Want}, true, false)
 	case in.Action == "remove":
 		c.confirm(id, in.Title)
 		c.edit(id, func(m *Msg) { m.State = ChatDone })
@@ -471,7 +477,7 @@ shows：每部一项。title 是通行的简体中文译名（图上写的是中
 		r.Reply = fmt.Sprintf("图里认出 %d 部。", len(r.Shows))
 	}
 	c.edit(id, func(m *Msg) { m.Text = r.Reply })
-	return c.find(ctx, id, r.Shows, r.Track)
+	return c.find(ctx, id, r.Shows, r.Track, true)
 }
 
 // typing 返回一个回调：把还没写完的 JSON 里的 reply 实时显示出来。
@@ -556,10 +562,10 @@ reply 是对用户说的话。不要说操作已经完成，软件会自己显�
 		}
 	}
 	if len(add) > 0 {
-		return c.find(ctx, id, tidy(add), true)
+		return c.find(ctx, id, tidy(add), true, false)
 	}
 	if len(find) > 0 {
-		return c.find(ctx, id, tidy(find), false)
+		return c.find(ctx, id, tidy(find), false, false)
 	}
 	c.edit(id, func(m *Msg) { m.State = ChatDone })
 	return nil
@@ -623,8 +629,9 @@ func slim(s bangumi.Subject) bangumi.Subject {
 	return s
 }
 
-// find 查找清单里的每一部，结果逐个显示。track 为 true 时，认准的直接开始追。
-func (c *Chat) find(ctx context.Context, id int64, list []Want, track bool) error {
+// find 查找清单里的每一部，结果逐个显示。track 为 true 时，认准的直接开始追；
+// folders 为 true 时（用户发来图片或清单），不管有没有资源都先把文件夹准备好。
+func (c *Chat) find(ctx context.Context, id int64, list []Want, track, folders bool) error {
 	if len(list) == 0 {
 		c.edit(id, func(m *Msg) {
 			m.State = ChatDone
@@ -660,6 +667,10 @@ func (c *Chat) find(ctx context.Context, id int64, list []Want, track bool) erro
 	wg.Wait()
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if folders {
+		c.edit(id, func(m *Msg) { m.State = ChatFolder })
+		c.foldersFor(ctx, id, nil)
 	}
 	if track {
 		c.addSure(ctx, id, nil)
@@ -755,7 +766,7 @@ func (e *Engine) resolve(ctx context.Context, w Want) *Found {
 		f.State = FoundNone
 		return f
 	}
-	f.Pick = list[best].ID
+	f.Pick, f.other = list[best].ID, list[best].Aliases
 	f.Choices = []bangumi.Subject{slim(list[best])}
 	if sh := e.show(fmt.Sprintf("b%d", f.Pick)); sure && sh != nil {
 		f.State, f.Show, f.Note = FoundTracking, sh.ID, e.summary(sh)
@@ -882,6 +893,7 @@ func matchWant(list []bangumi.Subject, w Want, now time.Time) (best int, certain
 // Pick 改选某一部；subject 为 0 表示不要这一部。
 func (c *Chat) Pick(id int64, item, subject int) error {
 	err := errors.New("这条消息已经不在了")
+	redo := false
 	c.edit(id, func(m *Msg) {
 		if item < 0 || item >= len(m.Found) {
 			return
@@ -895,10 +907,14 @@ func (c *Chat) Pick(id int64, item, subject int) error {
 		}
 		if subject == 0 {
 			f.State, err = FoundSkip, nil
+			dropFolder(f)
 			return
 		}
 		for _, x := range f.Choices {
 			if x.ID == subject {
+				if redo = f.Dir != "" && (f.Pick != subject || f.State != FoundSure); redo {
+					dropFolder(f)
+				}
 				f.Pick, f.State, f.Note, f.Show, err = subject, FoundSure, "", "", nil
 				if sh := c.e.show(fmt.Sprintf("b%d", subject)); sh != nil {
 					f.State, f.Show, f.Note = FoundTracking, sh.ID, c.e.summary(sh)
@@ -906,6 +922,13 @@ func (c *Chat) Pick(id int64, item, subject int) error {
 			}
 		}
 	})
+	if redo {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			c.foldersFor(ctx, id, func(i int) bool { return i == item })
+		}()
+	}
 	return err
 }
 
@@ -960,7 +983,7 @@ func (c *Chat) addSure(ctx context.Context, id int64, items []int) {
 						f.State, m.Tip = FoundSure, "root"
 					}
 				default:
-					f.State, f.Show, f.Note = FoundAdded, sh.ID, ""
+					f.State, f.Show, f.Note, f.Dir = FoundAdded, sh.ID, "", sh.Dir
 				}
 			})
 		}()

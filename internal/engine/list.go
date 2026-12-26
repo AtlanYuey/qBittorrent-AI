@@ -3,6 +3,7 @@ package engine
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -70,6 +71,7 @@ func ParseList(text string) (list []Want, sure bool) {
 		}
 	}
 	var out []Want
+	loose := map[string]bool{} // 没有任何格式的行
 	bars, marks, plain, talk := 0, 0, 0, 0
 	for i, l := range lines {
 		if i <= head {
@@ -87,6 +89,7 @@ func ParseList(text string) (list []Want, sure bool) {
 		if cut != "" {
 			l = cut
 		}
+		barred := strings.ContainsAny(l, "|｜")
 		l = strings.Trim(l, "|｜ ")
 		if cells := reCells.Split(l, -1); len(cells) > 1 {
 			// 表格里第一列可能是序号。
@@ -119,11 +122,15 @@ func ParseList(text string) (list []Want, sure bool) {
 				marks++
 			} else {
 				plain++
+				loose[fromName(l).Title] = !barred
 			}
 			out = append(out, fromName(l))
 		} else {
 			talk++
 		}
+	}
+	if bars >= 2 { // 表格前后的“清单”“以上”之类的短句不是番名
+		out = slices.DeleteFunc(out, func(w Want) bool { return loose[w.Title] && w.Origin == "" && w.Date == "" })
 	}
 	out = tidy(out)
 	switch {

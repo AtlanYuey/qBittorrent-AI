@@ -76,6 +76,7 @@ type Ep struct {
 	Adopted   bool         `json:"adopted"`  // 任务原本就在 qBittorrent 里，不改名也不删除
 	WaitTill  time.Time    `json:"waitTill"`
 	Added     time.Time    `json:"added"`
+	Born      time.Time    `json:"born"` // 算哪一天的更新：第一次拿到时那个资源的发布时间；很久以前的旧集按加入的时间算
 	DoneAt    time.Time    `json:"doneAt"`
 	Video     string       `json:"video"`
 	Moved     time.Time    `json:"moved"` // 上次有下载进度的时间
@@ -102,6 +103,8 @@ type Source struct {
 	Source     string `json:"source"`
 	Sub        string `json:"sub"`
 	Resolution int    `json:"resolution"`
+
+	Sites []string `json:"sites"` // 在哪些资源站上见过它，这些站读不到时不判断断更
 }
 
 func (s Source) String() string {
@@ -161,8 +164,9 @@ type Event struct {
 
 // State 是持久化的全部状态。
 type State struct {
-	Shows  map[string]*Show `json:"shows"`
-	Events []Event          `json:"events"`
+	Shows   map[string]*Show `json:"shows"`
+	Events  []Event          `json:"events"`
+	Rippers []string         `json:"rippers"` // 自动发现过的搬运组，用户删掉以后不再加回来
 }
 
 type store struct {

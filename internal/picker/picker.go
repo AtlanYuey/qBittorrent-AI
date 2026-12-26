@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -24,7 +25,8 @@ const (
 // Prefs 是选源偏好。
 type Prefs struct {
 	Order       []string // 来源优先级，例如 CR、B-Global、Baha、字幕组
-	Groups      []string // 偏好的发布组，越靠前越优先
+	Rippers     []string // 搬运组：直接搬 CR、B-Global、Baha 片源的组，越靠前越优先
+	Groups      []string // 偏好的字幕组，越靠前越优先
 	Block       []string // 不要的发布组
 	HasTelegram bool     // 能否从 Telegram 补字幕
 }
@@ -37,6 +39,10 @@ type Track struct {
 	Sub        string                  `json:"sub"`
 	Resolution int                     `json:"resolution"`
 	Codec      string                  `json:"codec"`
+	Ten        bool                    `json:"ten"`
+	Size       int64                   `json:"size"`    // 一集通常多大
+	Quality    float64                 `json:"quality"` // 0～1，和同一集的其他字幕组比画面有多精细
+	Rank       int                     `json:"rank"`    // 在搬运组里排第几，从 0 开始
 	Tier       int                     `json:"tier"`
 	TierName   string                  `json:"tierName"`
 	Score      float64                 `json:"score"`
@@ -131,7 +137,10 @@ func (m *Matcher) OK(it source.Item) bool {
 	if it.Info.Season > 0 && it.Info.Season != m.season {
 		return false
 	}
-	t := zh.Key(it.Title)
+	t := it.Key
+	if t == "" {
+		t = zh.Key(it.Title)
+	}
 	for _, k := range m.keys {
 		if strings.Contains(t, k) {
 			return true
@@ -214,18 +223,33 @@ func trackKey(it source.Item) string {
 	return strings.Join([]string{zh.Key(in.Group), in.Source, string(in.SubForm) + lang, fmt.Sprint(in.Resolution), in.Codec}, "|")
 }
 
+var reJoint = regexp.MustCompile(`\s*[&＆+/／、×·|]\s*`)
+
+// indexKey 找一个组在名单里排第几，没有时返回 -1。联合发布（A&B）里有一个在名单里就算。
 func indexKey(list []string, name string) int {
 	k := zh.Key(name)
 	if k == "" {
 		return -1
 	}
+	var parts []string
+	for _, p := range reJoint.Split(name, -1) {
+		parts = append(parts, zh.Key(p))
+	}
 	for i, n := range list {
-		if x := zh.Key(n); x != "" && strings.Contains(k, x) {
+		x := zh.Key(n)
+		// 短的英文名（ANi）只认完全一样的，免得把 AniBT 之类也算进来。
+		if x != "" && (x == k || slices.Contains(parts, x) || !(isASCII(x) && len(x) < 6) && strings.Contains(k, x)) {
 			return i
 		}
 	}
 	return -1
 }
+
+// InGroups 判断一个组在不在名单里。
+func InGroups(list []string, name string) bool { return indexKey(list, name) >= 0 }
+
+// Platform 判断是不是直接搬运的平台片源。
+func Platform(src string) bool { return src == "CR" || src == "B-Global" || src == "Baha" }
 
 func usable(it source.Item, p Prefs) bool {
 	in := it.Info
@@ -243,6 +267,14 @@ func tierOf(in release.Info, order []string) (int, string) {
 	for i, o := range order {
 		if strings.EqualFold(o, name) {
 			return i, name
+		}
+	}
+	// 字幕组用了别的片源（网飞、蓝光……），仍然是字幕组。
+	if in.CHS || in.CHT {
+		for i, o := range order {
+			if o == TierFansub {
+				return i, TierFansub
+			}
 		}
 	}
 	return len(order), name
@@ -283,6 +315,11 @@ func Analyze(items []source.Item, m *Matcher, p Prefs, now time.Time) Result {
 	for k, list := range raw {
 		in := list[len(list)-1].Info
 		t := &Track{Key: k, Group: in.Group, Source: in.Source, Sub: in.SubLabel(), Resolution: in.Resolution, Codec: in.Codec, Eps: map[float64]source.Item{}}
+		if Platform(in.Source) {
+			if t.Rank = indexKey(p.Rippers, in.Group); t.Rank < 0 {
+				t.Rank = len(p.Rippers)
+			}
+		}
 		if t.Group == "" {
 			t.Group = "未署名"
 		}
@@ -308,17 +345,29 @@ func Analyze(items []source.Item, m *Matcher, p Prefs, now time.Time) Result {
 			by[k] = t
 		}
 	}
+	fine := map[float64]float64{} // 每一集里最精细的有多精细
 	for _, t := range by {
-		t.score(res.First, p, now)
+		if t.TierName == TierFansub {
+			for n, it := range t.Eps {
+				fine[n] = math.Max(fine[n], fineness(it))
+			}
+		}
+	}
+	for _, t := range by {
+		t.score(res.First, fine, p, now)
 		res.Tracks = append(res.Tracks, t)
 	}
 	sort.Slice(res.Tracks, func(a, b int) bool {
 		x, y := res.Tracks[a], res.Tracks[b]
-		if x.Tier != y.Tier {
+		switch {
+		case x.Tier != y.Tier:
 			return x.Tier < y.Tier
-		}
-		if x.Score != y.Score {
+		case x.Rank != y.Rank:
+			return x.Rank < y.Rank
+		case x.Score != y.Score:
 			return x.Score > y.Score
+		case x.LagHours != y.LagHours:
+			return x.LagHours < y.LagHours // 条件一样时，先发布的优先
 		}
 		return x.Key < y.Key
 	})
@@ -401,17 +450,58 @@ func (m *Matcher) numbering(list []source.Item, ended bool) func(float64) (float
 	}
 }
 
-func (t *Track) score(first map[float64]time.Time, p Prefs, now time.Time) {
+// fineness 估计画面有多精细：文件越大越精细，但 HEVC、AV1 用更小的文件就能达到同样的画质。
+func fineness(it source.Item) float64 {
+	k := 1.0
+	switch it.Info.Codec {
+	case "HEVC":
+		k = 1.6
+	case "AV1":
+		k = 2
+	}
+	if it.Info.Ten {
+		k *= 1.1 // 10bit 的渐变更平滑，压缩效率也高一些
+	}
+	if it.Size < 20<<20 {
+		return 0 // 有的站不写大小
+	}
+	return float64(it.Size) * k
+}
+
+func median(l []float64) float64 {
+	if len(l) == 0 {
+		return 0
+	}
+	sort.Float64s(l)
+	return l[len(l)/2]
+}
+
+func sizeText(n int64) string {
+	if n >= 1<<30 {
+		return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
+	}
+	return fmt.Sprintf("%d MB", n>>20)
+}
+
+func (t *Track) score(first map[float64]time.Time, fine map[float64]float64, p Prefs, now time.Time) {
 	in := release.Info{}
-	var lags []float64
+	var lags, sizes, rel []float64
 	for n, it := range t.Eps {
 		in = it.Info
+		t.Ten = t.Ten || in.Ten
+		if it.Size > 20<<20 {
+			sizes = append(sizes, float64(it.Size))
+		}
+		if f := fineness(it); f > 0 && fine[n] > 0 {
+			rel = append(rel, f/fine[n])
+		}
 		t.Numbers = append(t.Numbers, n)
 		lags = append(lags, it.Published.Sub(first[n]).Hours())
 	}
 	sort.Float64s(t.Numbers)
 	sort.Float64s(lags)
 	t.LagHours = lags[len(lags)/2]
+	t.Size, t.Quality = int64(median(sizes)), math.Min(1, median(rel))
 
 	add := func(v float64, why string) {
 		t.Score += v
@@ -447,6 +537,25 @@ func (t *Track) score(first map[float64]time.Time, p Prefs, now time.Time) {
 		add(12, "4K")
 	case t.Resolution == 720:
 		add(-30, "只有 720p")
+	}
+	if t.TierName == TierFansub {
+		// 字幕组各压各的，画质差别大：和同一集里最精细的比，只有一半精细就少一半分。
+		what := strings.TrimSpace(t.Codec + map[bool]string{true: " 10bit"}[t.Ten])
+		switch {
+		case len(rel) == 0:
+			add(20, "")
+		default:
+			v := math.Max(0, 1+math.Log2(t.Quality)/2)
+			add(50*v, strings.TrimSpace(fmt.Sprintf("一集约 %s %s", sizeText(t.Size), what)))
+			if t.Quality > 0.97 && len(fine) > 0 {
+				t.Reasons = append(t.Reasons, "字幕组里画面最精细")
+			}
+		}
+	} else if t.Size > 0 {
+		add(0, "一集约 "+sizeText(t.Size))
+	}
+	if Platform(in.Source) && t.Rank < len(p.Rippers) {
+		add(0, fmt.Sprintf("搬运组里排第 %d", t.Rank+1))
 	}
 
 	// 只看已经出现 72 小时以上的集：刚播的一集没更新不算缺集。
@@ -495,8 +604,8 @@ func (t *Track) score(first map[float64]time.Time, p Prefs, now time.Time) {
 	default:
 		add(math.Max(-20, 10-h/6), fmt.Sprintf("约晚 %.1f 天", h/24))
 	}
-	if i := indexKey(p.Groups, t.Group); i >= 0 {
-		add(math.Max(5, 24-3*float64(i)), "偏好的组")
+	if i := indexKey(p.Groups, t.Group); i >= 0 && !Platform(in.Source) {
+		add(math.Max(5, 24-3*float64(i)), "偏好的字幕组")
 	}
 }
 
@@ -568,15 +677,13 @@ func (r Result) Lockable(t *Track, wait time.Duration, now time.Time) bool {
 }
 
 func firstWait(t *Track, wait time.Duration) time.Duration {
-	if t.Tier != 0 {
-		return wait
+	switch {
+	case t.Tier != 0 || !Platform(t.Source):
+		return wait // 字幕组之间差几个小时很正常，等一等才好比较画质
+	case t.Rank == 0:
+		return 0 // 来源和组都已经是首选，不用再等
 	}
-	for _, it := range t.Eps {
-		if it.Info.CHS {
-			return 0 // 最高优先级而且自带简中，不用再等
-		}
-	}
-	return min(wait, time.Hour)
+	return min(wait, time.Hour) // 来源已经是最好的，稍等一下排在前面的组
 }
 
 // Choose 决定某一集现在该下哪个。没有可下的返回 nil；还在等主源时 WaitTill 有值。

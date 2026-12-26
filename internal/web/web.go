@@ -34,7 +34,6 @@ import (
 	"github.com/AtlanYuey/qBittorrent-AI/internal/llm"
 	"github.com/AtlanYuey/qBittorrent-AI/internal/netx"
 	"github.com/AtlanYuey/qBittorrent-AI/internal/qbit"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/source"
 	"github.com/AtlanYuey/qBittorrent-AI/internal/tg"
 )
 
@@ -308,6 +307,7 @@ func (s *Server) Handler() http.Handler {
 	s.chatRoutes(api)
 	s.aiRoutes(api)
 	s.subRoutes(api)
+	s.siteRoutes(api)
 	api("POST /api/login", true, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct{ Password string }
 		if err := read(r, &in); err != nil {
@@ -617,7 +617,7 @@ func (s *Server) state() any {
 		shows = append(shows, m)
 	}
 	ev := s.eng.Events(6)
-	return map[string]any{"shows": shows, "health": s.eng.Health(), "tg": s.tg.Status(), "events": ev, "lan": s.LANURLs(), "lanOn": c.LAN,
+	return map[string]any{"shows": shows, "health": s.eng.Health(), "days": s.eng.Days(), "tg": s.tg.Status(), "events": ev, "lan": s.LANURLs(), "lanOn": c.LAN,
 		"setup": map[string]bool{"root": c.Root != "", "password": c.PasswordHash != "", "tgKey": c.TG.APIID != 0 && c.TG.APIHash != "", "ai": s.eng.LLM().Enabled()},
 		"proxy": netx.ProxyLabel(), "version": s.Version, "host": hostname(), "web": c.Web}
 }
@@ -790,7 +790,7 @@ func (s *Server) public(r *http.Request) any {
 	c := s.cfg.Get()
 	has := map[string]bool{"qbPass": c.QB.Pass != "", "qbKey": c.QB.Key != "", "tgHash": c.TG.APIHash != "", "llmKey": c.LLM.Key != "", "password": c.PasswordHash != ""}
 	c.QB.Pass, c.QB.Key, c.TG.APIHash, c.LLM.Key, c.PasswordHash = "", "", "", "", ""
-	m := map[string]any{"config": c, "has": has, "sites": source.Sites, "defaultLook": ass.DefaultLook(), "tg": s.tg.Status(), "lan": s.LANURLs(), "proxyNow": netx.ProxyLabel()}
+	m := map[string]any{"config": c, "has": has, "sites": s.sites(), "defaultLook": ass.DefaultLook(), "tg": s.tg.Status(), "lan": s.LANURLs(), "proxyNow": netx.ProxyLabel()}
 	if fontPath() != "" {
 		m["font"] = FontName
 	}
@@ -893,7 +893,7 @@ func (s *Server) saveConfig(w http.ResponseWriter, r *http.Request) (any, error)
 		})
 		out["reopen"] = strconv.Itoa(c.Port)
 	}
-	s.eng.CheckNow("")
+	s.after(old, c)
 	return out, nil
 }
 
@@ -915,27 +915,7 @@ func (s *Server) test(w http.ResponseWriter, r *http.Request) (any, error) {
 		p, _ := q.DefaultSavePath(ctx)
 		return map[string]string{"text": "连接成功，版本 " + v, "path": p}, nil
 	case "sites":
-		res := map[string]string{}
-		var mu sync.Mutex
-		var wg sync.WaitGroup
-		for _, x := range source.Sites {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				l, errs := source.Fetch(ctx, source.Query{Names: []string{"1080p"}}, func(n string) bool { return n == x })
-				msg := fmt.Sprintf("正常，读到 %d 条", len(l))
-				if errs[x] != nil {
-					msg = errs[x].Error()
-				} else if len(l) == 0 {
-					msg = "能连上，但没有内容"
-				}
-				mu.Lock()
-				res[x] = msg
-				mu.Unlock()
-			}()
-		}
-		wg.Wait()
-		return map[string]any{"sites": res}, nil
+		return s.testSites(ctx), nil
 	}
 	return nil, apiError{404, "没有这个测试"}
 }
