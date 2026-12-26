@@ -89,6 +89,7 @@ function setupList() {
   const s = S.setup, items = [
     [s.root, "选择保存位置", "视频和字幕都放在这里", "root"],
     [!S.health.qbError && !!S.health.qb, "连接 qBittorrent", S.health.qbError || "正在连接…", "qb"],
+    [S.setup.ai, "接入 AI", "能看图认番、听懂随意的说法、整理字幕来源", "ai"],
     [S.tg.state === "ready", "登录 Telegram", "没有中文字幕的来源，从字幕频道自动下载", "tg"],
     [s.password, "设置访问密码", "设好后，家里其他电脑和手机就能打开这个页面", "lan"],
   ];
@@ -454,7 +455,7 @@ async function aiPanel(box) {
     const r = await api("ai/detect", { Key: key.value.trim() }).catch(() => null);
     if (!r) return;
     if (r.sure) { pickP(r.providers[0].id); hint.textContent = "看起来是 " + r.providers[0].name + " 的密钥"; load(); }
-    else hint.replaceChildren(r.providers.length ? "好几家的密钥都长这样，点一下是哪家：" : "认不出是哪家的，请在上面选", ...r.providers.map(p => h("button.btn.slim", { type: "button", onclick: () => { pickP(p.id); load(); } }, p.name)));
+    else hint.replaceChildren(r.providers.length ? "好几家的密钥都长这样，点一下是哪家：" : "认不出是哪家的，请在下面选服务商", ...r.providers.map(p => h("button.btn.slim", { type: "button", onclick: () => { pickP(p.id); load(); } }, p.name)));
   };
   const args = () => ({ Provider: sel.value, Key: key.value.trim(), Base: sel.value === "custom" ? base.value.trim() : "" });
   async function load() {
