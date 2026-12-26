@@ -164,3 +164,4 @@ Run-UI 'switch' @('wait 想追什么', 'click 设置', 'click 设备与访问', 
 Check '改成连接端后后台停下' (-not (Get-Process ay-core -ErrorAction SilentlyContinue) -and -not (RunKey).'AY-Anime')
 Stop-Process $fake -Force
 if ($failed) { exit 1 }
+exit 0
