@@ -188,7 +188,15 @@ extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                 let p = &mut *(l.0 as *mut NCCALCSIZE_PARAMS);
                 let top = p.rgrc[0].top;
                 let r = def();
-                p.rgrc[0].top = top + if IsZoomed(h).as_bool() { frame_size(h) } else { 0 };
+                p.rgrc[0].top = top;
+                if IsZoomed(h).as_bool() {
+                    p.rgrc[0].top += frame_size(h);
+                    // 任务栏自动隐藏时让出底边，否则鼠标移到底部唤不出它。
+                    let mut b = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, ..Default::default() };
+                    if SHAppBarMessage(ABM_GETSTATE, &mut b) as u32 & ABS_AUTOHIDE != 0 {
+                        p.rgrc[0].bottom -= 2;
+                    }
+                }
                 r
             }
             WM_ERASEBKGND => LRESULT(1),
