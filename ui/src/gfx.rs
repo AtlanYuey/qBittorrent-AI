@@ -124,19 +124,20 @@ pub fn shadow(c: &mut dyn Canvas, r: Rect, radius: f32, spread: f32, dy: f32, al
     }
 }
 
-/// 解析 SVG 路径，支持 M L H V C Q Z 及其小写形式，另加 O cx cy r（圆）和 R x y w h r（圆角矩形）。
+/// 解析 SVG 路径，支持 M L H V C S Q Z 及其小写形式，另加 O cx cy r（圆）和 R x y w h r（圆角矩形）。
 pub fn parse(d: &str) -> Vec<Seg> {
     let mut out = vec![];
     let mut nums: Vec<f32> = vec![];
     let (mut x, mut y, mut sx, mut sy) = (0f32, 0f32, 0f32, 0f32);
     let mut cmd = ' ';
+    let mut last = None; // 上一段曲线的第二个控制点，S 用它的对称点接着画
     let mut run = |cmd: char, n: &[f32], out: &mut Vec<Seg>| {
         let rel = cmd.is_lowercase();
         let k = match cmd.to_ascii_uppercase() {
             'M' | 'L' => 2,
             'H' | 'V' => 1,
             'C' => 6,
-            'Q' => 4,
+            'Q' | 'S' => 4,
             'O' => 3,
             'R' => 5,
             'Z' => {
@@ -148,6 +149,7 @@ pub fn parse(d: &str) -> Vec<Seg> {
         };
         for (i, a) in n.chunks_exact(k).enumerate() {
             let (ox, oy) = if rel { (x, y) } else { (0., 0.) };
+            let was = last.take();
             match cmd.to_ascii_uppercase() {
                 'M' if i == 0 => {
                     (x, y) = (ox + a[0], oy + a[1]);
@@ -168,7 +170,14 @@ pub fn parse(d: &str) -> Vec<Seg> {
                 }
                 'C' => {
                     out.push(Seg::Cubic(ox + a[0], oy + a[1], ox + a[2], oy + a[3], ox + a[4], oy + a[5]));
+                    last = Some((ox + a[2], oy + a[3]));
                     (x, y) = (ox + a[4], oy + a[5]);
+                }
+                'S' => {
+                    let (px, py) = was.unwrap_or((x, y));
+                    out.push(Seg::Cubic(2. * x - px, 2. * y - py, ox + a[0], oy + a[1], ox + a[2], oy + a[3]));
+                    last = Some((ox + a[0], oy + a[1]));
+                    (x, y) = (ox + a[2], oy + a[3]);
                 }
                 'Q' => {
                     let (qx, qy, ex, ey) = (ox + a[0], oy + a[1], ox + a[2], oy + a[3]);
@@ -220,4 +229,17 @@ pub fn round(out: &mut Vec<Seg>, x: f32, y: f32, w: f32, h: f32, r: f32) {
     out.push(Seg::Line(x, y + r));
     out.push(Seg::Cubic(x, y + k, x + k, y, x + r, y));
     out.push(Seg::Close);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn smooth() {
+        // S 等同于把上一个控制点对称过来的 C。
+        let same = |a: &str, b: &str| assert_eq!(format!("{:?}", parse(a)), format!("{:?}", parse(b)));
+        same("M2 2C2 4 4 6 6 6S10 4 10 2", "M2 2C2 4 4 6 6 6C8 6 10 4 10 2");
+        same("M2 2c0 2 2 4 4 4s4-2 4-4", "M2 2C2 4 4 6 6 6C8 6 10 4 10 2");
+        same("M2 2S4 4 6 6", "M2 2C2 2 4 4 6 6");
+    }
 }

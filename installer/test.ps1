@@ -8,7 +8,7 @@ $out = "$PWD\out"
 $here = $PSScriptRoot
 $script:failed = $false
 function Check($name, $ok, $detail = '') {
-  if ($ok) { Write-Host "::notice title=$name::通过 $detail" } else { Write-Host "::error title=$name::失败 $detail"; $script:failed = $true }
+  if ($ok) { Write-Host "::notice title=$name::通过 $name $detail" } else { Write-Host "::error title=$name::失败 $name $detail"; $script:failed = $true }
 }
 function Until($sec, $what) {
   $end = (Get-Date).AddSeconds($sec)
@@ -44,7 +44,7 @@ function Run-UI($name, $lines) {
   Set-Content "$out\$name.txt" $lines -Encoding utf8
   $p = Start-Process $exe -ArgumentList '--script', "`"$out\$name.txt`"", '--out', "`"$out`"", '--w', '1160', '--h', '780' -PassThru -RedirectStandardOutput "$out\$name.log"
   $null = $p.Handle
-  if (-not $p.WaitForExit(120000)) { $p.Kill(); Check "界面：$name" $false '超时' } else { Check "界面：$name" ($p.ExitCode -eq 0) "退出码 $($p.ExitCode)" }
+  if (-not $p.WaitForExit(90000)) { $p.Kill(); Check "界面：$name" $false '超时' } else { Check "界面：$name" ($p.ExitCode -eq 0) "退出码 $($p.ExitCode)" }
   Get-Content "$out\$name.log" -Encoding utf8 | Where-Object { $_ -notmatch '^✓' } | Write-Host
   foreach ($l in $lines) { if ($l -match '^shot (.+)$' -and (Test-Path "$out\$($Matches[1]).png")) { $b = [System.Drawing.Image]::FromFile("$out\$($Matches[1]).png"); Log-Image $b $Matches[1]; $b.Dispose() } }
   if (Test-Path "$out\failed.png") { $b = [System.Drawing.Image]::FromFile("$out\failed.png"); Log-Image $b "$name-failed"; $b.Dispose(); Remove-Item "$out\failed.png" }
@@ -103,13 +103,13 @@ Run-UI 'upgrade' @('wait 欢迎使用', 'sleep 600', 'shot u0', 'click 主端', 
   'wait 接入 AI', 'click 从 280', 'wait 常用', 'sleep 500', 'shot u3', 'click 自定义接口', 'wait 读取模型', 'focus ai:key', 'type test-key-0123456789', 'focus ai:base', 'type http://127.0.0.1:18999/v1', 'click 读取模型', 'wait 能看图', 'click demo-vl-max', 'wait AI 已接入', 'wait 继续', 'click 继续',
   'wait 在另一台电脑', 'sleep 500', 'shot u4', 'click 开始使用', 'wait 想追什么', 'sleep 500', 'shot u5')
 Run-UI 'chat' @('wait 想追什么', "image $here\..\tools\fakeai\season.png", 'sleep 400', 'key Enter', 'wait 摇曳露营 60', 'sleep 2500', 'shot v0', 'click 在追', 'sleep 1500', 'shot v1', 'click FX', 'sleep 1500', 'shot v2',
-  'click 设置', 'sleep 500', 'click 字幕样式', 'sleep 900', 'shot v3', 'click 设备与访问', 'sleep 900', 'shot v4', 'mem')
+  'click 设置', 'sleep 500', 'click 字幕', 'wait 字号', 'sleep 900', 'shot v3', 'click 设备与访问', 'sleep 900', 'shot v4', 'mem')
 
 Write-Host '==== 四、连接端：另一份设置，自动找到主端并配对 ===='
 $code = (Api pair/new @{}).code
 $name = (Api session).name
 $env:AY_DATA = "$out\client"
-Run-UI 'client' @('wait 欢迎使用', 'click 连接端', "wait $name 15", 'sleep 500', 'shot x0', "click $name", 'wait 连接到', "type $code", 'key Enter', 'wait 想追什么', 'sleep 1500', 'shot x1')
+Run-UI 'client' @('wait 欢迎使用', 'click 连接端', "wait $name 15", 'sleep 500', 'shot x0', "click $name", 'wait 连接到', "type $code", 'key Enter', 'wait 本来就在追', 'sleep 1500', 'shot x1')
 Remove-Item Env:AY_DATA
 Check '设备列表里有这台' (@(Api devices).Count -ge 1) (@(Api devices).name -join '、')
 
@@ -133,7 +133,7 @@ Start-Sleep 2; Screen-Shot 'maximized'
 Write-Host "最大化后：$($r.L),$($r.T)-$($r.Rt),$($r.B)"
 [Win]::SendMessageW($p.MainWindowHandle, 0x112, [IntPtr]0xF120, [IntPtr]::Zero) | Out-Null
 Start-Sleep 20
-foreach ($n in 'AY-Anime', 'ay-core') { $q = Get-Process $n; $c0 = $q.TotalProcessorTime; Start-Sleep 5; $q.Refresh(); Write-Host "::notice title=占用 $n::专用内存 $([math]::Round($q.PrivateMemorySize64/1MB,1)) MB，工作集 $([math]::Round($q.WorkingSet64/1MB,1)) MB，5 秒内用了 CPU $([math]::Round(($q.TotalProcessorTime-$c0).TotalMilliseconds)) 毫秒" }
+foreach ($n in 'AY-Anime', 'ay-core') { $q = Get-Process $n; $c0 = $q.TotalProcessorTime; Start-Sleep 5; $q.Refresh(); Write-Host "::notice title=占用 $n::$n 专用内存 $([math]::Round($q.PrivateMemorySize64/1MB,1)) MB，工作集 $([math]::Round($q.WorkingSet64/1MB,1)) MB，5 秒内用了 CPU $([math]::Round(($q.TotalProcessorTime-$c0).TotalMilliseconds)) 毫秒" }
 Start-Process $exe; Start-Sleep 3
 Check '只开一个窗口' (@(Get-Process AY-Anime).Count -eq 1)
 $p.CloseMainWindow() | Out-Null; Start-Sleep 3
@@ -154,7 +154,7 @@ Check '没选用途前不启动后台' (-not (Get-Process ay-core -ErrorAction S
 Run-UI 'fresh' @('wait 欢迎使用', 'click 主端', 'wait 下载到哪里 40', 'sleep 1500', 'shot f1')
 Check '界面启动了后台' (Get-Process ay-core -ErrorAction SilentlyContinue)
 Check '主端默认开机自启' ((RunKey).'AY-Anime' -like '*--tray*') (RunKey).'AY-Anime'
-Run-UI 'switch' @('wait 想追什么', 'click 设置', 'click 设备与访问', 'click 更改用途…', 'wait 欢迎使用', 'click 连接端', 'wait 改成连接端？', 'sleep 300', 'shot f2', 'click 改成连接端', 'wait 选择主端', 'sleep 500')
+Run-UI 'switch' @('wait 想追什么', 'click 设置', 'click 设备与访问', 'click 更改用途…', 'wait 欢迎使用', 'click 连接端', 'wait 改成连接端？', 'sleep 300', 'shot f2', 'click 改成连接端', 'wait 选择主端', 'wait 正在找家里的主端', 'sleep 500')
 Check '改成连接端后后台停下' (-not (Get-Process ay-core -ErrorAction SilentlyContinue) -and -not (RunKey).'AY-Anime')
 Stop-Process $fake -Force
 if ($failed) { exit 1 }

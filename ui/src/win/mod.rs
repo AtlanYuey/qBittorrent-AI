@@ -138,7 +138,10 @@ unsafe fn start() -> Result<()> {
             DispatchMessageW(&m);
         }
         let bad = WIN.with(|c| c.borrow().as_ref().is_some_and(|w| w.script.as_ref().is_some_and(|s| s.failed)));
-        std::process::exit(bad as i32);
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        // 直接结束：正常退出时显卡驱动可能还在等已经停掉的线程，会卡住不走。
+        let _ = TerminateProcess(GetCurrentProcess(), bad as u32);
+        Ok(())
     }
 }
 

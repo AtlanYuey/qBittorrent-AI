@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -106,6 +107,7 @@ func run(tray bool, dir string, port int) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { e.Run(ctx); close(done) }()
+	go trim(ctx)
 	if !tray {
 		desktop.OpenUI()
 	}
@@ -117,6 +119,19 @@ func run(tray bool, dir string, port int) error {
 	}
 	log.Print("已退出")
 	return nil
+}
+
+// trim 让后台常驻时少占内存：多回收几次，并把空出来的还给系统。
+func trim(ctx context.Context) {
+	debug.SetGCPercent(40)
+	for wait := 20 * time.Second; ; wait = 10 * time.Minute {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+			debug.FreeOSMemory()
+		}
+	}
 }
 
 // local 判断 qBittorrent 是不是就在这台电脑上。

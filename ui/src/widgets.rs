@@ -123,7 +123,10 @@ pub fn card(t: &Theme) -> El {
 /// 分组卡片：每行之间有细线。
 pub fn group(t: &Theme, rows: Vec<El>) -> El {
     let mut e = card(t);
-    for (i, r) in rows.into_iter().enumerate() {
+    for (i, mut r) in rows.into_iter().enumerate() {
+        if r.radius == 0. {
+            r.inset = 4.;
+        }
         if i > 0 {
             e.kids.push(col![row![].h(1.).bg(t.line).grow()].trbl(0., 14., 0., 14.));
         }

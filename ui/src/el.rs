@@ -74,6 +74,7 @@ pub struct El {
     pub wrap: bool,
     pub bg: Color,
     pub over: Color, // 鼠标悬停时叠加的颜色
+    pub inset: f32,  // 悬停的底色往里收多少，成为一块圆角
     pub radius: f32,
     pub line: (f32, Color),
     pub shade: f32,
@@ -143,6 +144,7 @@ pub fn new(dir: Dir) -> El {
         wrap: false,
         bg: NONE,
         over: NONE,
+        inset: 0.,
         radius: 0.,
         line: (0., NONE),
         shade: 0.,
@@ -810,14 +812,16 @@ fn draw_el(e: &El, ui: &mut Ui, c: &mut dyn Canvas, l: &Look) {
     let a = l.alpha * e.alpha;
     let hot = e.on.is_some() && ui.hot == Some(e.id);
     if e.shade > 0. {
-        shadow(c, r, e.radius, e.shade, e.shade * 0.3, 0.2 * a * ui.theme.shade);
+        let k = 0.05 + 0.15 * (e.shade / 16.).min(1.); // 贴着底面的元素影子要淡
+        shadow(c, r, e.radius, e.shade, e.shade * 0.3, k * a * ui.theme.shade);
     }
     if e.bg.a > 0. {
         c.fill(r, e.radius, e.bg.fade(a));
     }
     if hot && e.over.a > 0. {
         let k = if matches!(ui.drag, Drag::Click(q) if q == r) { 1.7 } else { 1. };
-        c.fill(r, e.radius, e.over.fade(a * k));
+        let q = rect(r.x + e.inset, r.y + e.inset, r.w - 2. * e.inset, r.h - 2. * e.inset);
+        c.fill(q, if e.inset > 0. { 8. } else { e.radius }, e.over.fade(a * k));
     }
     let t = ui.theme;
     let inner = rect(r.x + e.pad[3], r.y + e.pad[0], (r.w - e.pad[1] - e.pad[3]).max(0.), (r.h - e.pad[0] - e.pad[2]).max(0.));
