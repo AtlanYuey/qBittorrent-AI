@@ -184,12 +184,13 @@ pub fn autostart(a: &mut App, c: &Value) -> Option<El> {
     let on = c.get("autostart")?.as_bool()?;
     let title = if a.is_host() { "开机后自动启动" } else { "主端开机后自动启动" };
     let sw = switch(a, "autostart", on);
-    Some(line(&t, title, "在后台运行，右下角有图标，不会弹出窗口", sw).on(move |a| {
-        let mut v = (*a.config).clone();
-        v["autostart"] = json!(!on);
-        a.config = Rc::new(v);
-        a.save_raw(json!({"config": {}, "autostart": !on}), String::new());
-    }))
+    Some(line(&t, title, "在后台运行，右下角有图标，不会弹出窗口", sw).on(move |a| set_autostart(a, !on)))
+}
+pub fn set_autostart(a: &mut App, on: bool) {
+    let mut v = (*a.config).clone();
+    v["autostart"] = json!(on);
+    a.config = Rc::new(v);
+    a.save_raw(json!({"config": {}, "autostart": on}), String::new());
 }
 
 fn general(a: &mut App, c: &Value) -> El {

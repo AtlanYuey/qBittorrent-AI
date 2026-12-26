@@ -32,7 +32,7 @@ func (f demoTG) Find(ctx context.Context, _ []string, w tg.Want, _ []string, _ t
 	return all, nil
 }
 func (f demoTG) Download(_ context.Context, x tg.File) ([]byte, error) { return []byte(f[x.Name]), nil }
-func (f demoTG) SendSelf(context.Context, string) error                 { return nil }
+func (f demoTG) SendSelf(context.Context, string) error                { return nil }
 
 // TestDemo 不是测试：用 AY_DEMO 指定的数据文件夹运行一个主端，字幕频道是假的，供检查界面时使用。
 func TestDemo(t *testing.T) {

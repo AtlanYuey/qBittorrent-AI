@@ -1,9 +1,8 @@
 "use strict";
 const $app = document.getElementById("app"), $toast = document.getElementById("toast");
 let S = null;      // /api/state
-let reply = null;  // 上一次指令的回应
-let draft = "";    // 指令框里没发出去的内容
-let busy = false;
+const M = new Map(); // 对话：编号 → 消息
+let epoch = 0, sent = []; // sent 是还没发出去的图片
 let openMenu = null;
 
 // ---- 工具 ----
@@ -24,7 +23,7 @@ function h(tag, props, ...kids) {
 async function api(path, body) {
   const o = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-ZF": "1" }, body: JSON.stringify(body) };
   let r;
-  try { r = await fetch("/api/" + path, o); } catch { throw new Error("连不上小主机上的追番助手"); }
+  try { r = await fetch("/api/" + path, o); } catch { throw new Error("连不上主端"); }
   const d = await r.json().catch(() => ({}));
   if (r.status === 401) { gate(d.error); throw new Error(d.error || "请先登录"); }
   if (!r.ok) throw new Error(d.error || "操作失败");
@@ -77,13 +76,13 @@ function page(tab, ...body) {
   const link = (k, t) => h("a", { href: "#/" + k, "aria-current": tab === k && "page" }, t);
   $app.replaceChildren(
     h("header.bar", {}, h("div", {},
-      h("a.logo", { href: "#/" }, h("img", { src: "icon.svg", alt: "" }), h("span", {}, "追番助手")),
-      h("nav", {}, link("", "在追"), link("log", "日志"), link("set", "设置")),
+      h("a.logo", { href: "#/" }, h("img", { src: "icon.svg", alt: "" }), h("span", {}, "AY-Anime")),
+      h("nav", {}, link("", "对话"), link("shows", "在追"), link("log", "动态"), link("set", "设置")),
       h("div.lights", {},
         light(q.qbError ? "no" : q.qb ? "ok" : "mid", q.qbError ? "qBittorrent 未连接" : "qBittorrent " + q.qb, "#/set/qb"),
         light(tg === "ready" ? "ok" : tg === "error" ? "no" : "mid", tg === "ready" ? "Telegram" : "Telegram 未登录", "#/set/tg"),
         sitesBad > 0 && light("no", sitesBad + " 个资源站连不上", "#/set/source")))),
-    h("main", {}, body));
+    h("main", { class: tab === "" && !route()[1] && "talk" }, body));
 }
 
 function setupList() {
@@ -99,33 +98,98 @@ function setupList() {
       h("div.grow", {}, t, !ok && h("div.small.soft", {}, d)), !ok && h("a.btn.slim", { href: "#/set/" + to }, "去设置")))));
 }
 
-async function say(text, pick) {
-  busy = true; draft = text; home();
+// ---- 对话 ----
+function home() {
+  if (!document.getElementById("say")) {
+    const box = h("textarea", { id: "say", rows: 1, placeholder: "想追什么？可以一行写一部，也可以粘贴图片", "aria-label": "想追什么", oninput: grow, onkeydown: e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); say(); } }, onpaste: e => addPics(e.clipboardData.files, e) });
+    const file = h("input", { type: "file", accept: "image/*", multiple: true, hidden: true, onchange: () => { addPics(file.files); file.value = ""; } });
+    page("", h("div"), h("div.log", { id: "log" }), h("form.panel.say", { onsubmit: e => { e.preventDefault(); say(); }, ondragover: e => e.preventDefault(), ondrop: e => addPics(e.dataTransfer.files, e) },
+      h("div.pics", { id: "pics" }), box,
+      h("div.row", {}, file, h("button.btn.slim", { type: "button", onclick: () => file.click() }, "发图片"), h("button.btn.slim", { type: "button", onclick: template }, "给其他 AI 用的范本"),
+        h("button.btn.slim", { type: "button", onclick: () => ask("清空对话？", "聊天记录和发过的图片会被删除，在追的番不受影响。", "清空", () => act(() => api("chat/clear", {}))) }, "清空"), h("span.grow"), h("button.btn.main", {}, "发送"))));
+    drawPics();
+  }
+  document.querySelector("main").firstChild.replaceChildren(...[setupList()].filter(Boolean));
+  drawChat();
+}
+function grow() { const b = document.getElementById("say"); b.style.height = "auto"; b.style.height = Math.min(b.scrollHeight + 2, 200) + "px"; }
+function addPics(files, e) {
+  const l = [...files].filter(f => f.type.startsWith("image/"));
+  if (l.length) e?.preventDefault();
+  for (const f of l) sent.push({ file: f, url: URL.createObjectURL(f) });
+  drawPics();
+}
+function drawPics() {
+  document.getElementById("pics")?.replaceChildren(...sent.map((x, i) => h("button", { type: "button", title: "去掉这张", onclick: () => { sent.splice(i, 1); drawPics(); } }, h("img", { src: x.url, alt: "" }))));
+}
+async function say() {
+  const box = document.getElementById("say"), text = box.value.trim(), pics = sent;
+  if (!text && !pics.length) return;
+  box.value = ""; sent = []; grow(); drawPics();
   try {
-    reply = pick ? { text: `开始追《${(await api("add", pick)).name}》，正在查找资源` } : await api("command", { text });
-    draft = reply.choices?.length ? text : "";
-  } catch (e) { reply = { text: e.message, err: true }; }
-  busy = false; await refresh();
+    const ids = [];
+    for (const x of pics) {
+      const r = await fetch("/api/chat/image", { method: "POST", headers: { "X-ZF": "1" }, body: x.file }), d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      ids.push(d.id);
+    }
+    await api("chat", { Text: text, Images: ids });
+  } catch (e) { box.value = text; sent = pics; grow(); drawPics(); toast(e.message); }
+}
+async function template() {
+  const { text } = await api("chat/template"), t = h("textarea", { rows: 12, readonly: true }, text);
+  dialog("给其他 AI 用的范本", [h("p.small.soft", {}, "把这段文字和图片一起发给你常用的 AI，再把它的回答整段粘贴回这里。"), t], "复制", async () => {
+    t.select(); // 局域网地址不是 https，剪贴板接口用不了
+    if (navigator.clipboard) await navigator.clipboard.writeText(text); else document.execCommand("copy");
+    toast("已复制");
+  });
+}
+function push(d) {
+  if (d.epoch !== epoch) { M.clear(); epoch = d.epoch; }
+  for (const m of d.messages || []) M.set(m.id, m);
+  if (route()[0] === "") drawChat();
+}
+function drawChat() {
+  const log = document.getElementById("log");
+  if (!log) return;
+  const near = innerHeight + scrollY > document.body.scrollHeight - 160, have = new Map([...log.children].map(x => [x.dataset.k, x])), l = [...M.values()].sort((a, b) => a.id - b.id).slice(-80);
+  const next = l.map(m => { const k = epoch + ":" + m.id + ":" + m.rev; const el = have.get(k) || (m.user ? mine(m) : answer(m)); el.dataset.k = k; return el; });
+  if (!next.length) next.push(h("div.hello", {}, h("img", { src: "icon.svg", alt: "" }), h("h1", {}, "想追什么？"), h("p.soft", {}, "告诉我番名，或者直接发一张图，图里的番一次全部找出来。")));
+  if (next.length !== log.children.length || next.some((x, i) => x !== log.children[i])) { log.replaceChildren(...next); if (near) scrollTo(0, document.body.scrollHeight); }
+}
+const mine = m => h("div.mine", {}, (m.images || []).length > 0 && h("div.pics", {}, m.images.map(i => h("a", { href: "/api/chat/image?id=" + encodeURIComponent(i), target: "_blank" }, h("img", { src: "/api/chat/image?s=1&id=" + encodeURIComponent(i), alt: "发送的图片" })))), m.text && h("div.bubble", {}, m.text));
+const plain = t => (t || "").replace(/\*\*|`/g, "").replace(/^\s*[-*] /gm, "•  ").replace(/^#+ */gm, "").trim();
+function answer(m) {
+  const wait = { look: "正在看图…", think: "正在想…", search: "正在查找番剧资料…", write: m.text ? "" : "正在回答…" }[m.state], post = (p, b, t) => act(() => api("chat/" + p, { ID: m.id, ...b }), t);
+  const l = m.found || [], sure = l.filter(f => f.state === "sure").length;
+  return h("div.reply", {}, h("img", { src: "icon.svg", alt: "" }), h("div.grow", {},
+    m.text && h("div.text", { class: m.state === "error" && "bad" }, plain(m.text)),
+    wait && h("div.row.soft", {}, wait, h("button.btn.slim", { onclick: () => post("stop", {}) }, "停止")),
+    (m.notes || []).map(n => h("div", {}, "✓ " + n)),
+    l.length > 0 && h("section.panel", {}, l.length > 1 && h("header.row.pad", {}, h("strong.grow", {}, `共 ${l.length} 部`), sure > 1 && h("button.btn.main", { onclick: () => post("add", {}) }, `全部开始追（${sure}）`)), l.map((f, i) => foundRow(f, i, post))),
+    (m.asks || []).map((q, i) => q.done ? h("div.soft", {}, q.done === "yes" ? `已停止追《${q.name}》` : `继续追《${q.name}》`) : h("div.panel.pad", {}, h("p", {}, `确定不再追《${q.name}》吗？`), h("div.row.acts", {},
+      h("button.btn.danger", { onclick: () => { const box = h("input", { type: "checkbox" }); dialog(`不再追《${q.name}》？`, h("label.check", {}, box, h("span", {}, "同时删除已下载的视频和字幕")), "不追了", () => post("confirm", { Item: i, Yes: true, Files: box.checked }), true); } }, "不追了"),
+      h("button.btn", { onclick: () => post("confirm", { Item: i, Yes: false }) }, "继续追")))),
+    m.tip === "vision" && h("div.row", {}, h("button.btn", { onclick: template }, "复制范本给其他 AI 看图"), h("a.btn", { href: "#/set/ai" }, "换一个能看图的模型")),
+    m.tip === "ai" && h("div", {}, h("a.btn.main", { href: "#/set/ai" }, "接入 AI")), m.tip === "root" && h("div", {}, h("a.btn.main", { href: "#/set/root" }, "选择保存位置"))));
+}
+function foundRow(f, i, post) {
+  const cs = f.choices || [], c = cs.find(x => x.id === f.pick) || (f.state === "pick" ? null : cs[0]), nm = x => x.nameCn || x.name, pick = id => post("pick", { Item: i, Subject: id });
+  const info = c && [c.nameCn && c.name, c.date, c.total && c.total + " 集"].filter(Boolean).join(" · ");
+  const other = ["sure", "tracking"].includes(f.state) && cs.length > 1 && h("select", { "aria-label": "换一部", onchange: e => pick(+e.target.value) }, cs.map(x => { const o = h("option", { value: x.id }, `${nm(x)}（${x.date || "日期不明"}）`); o.selected = x.id === f.pick; return o; }));
+  const ctl = { search: "正在查找…", adding: "正在添加…", sure: [h("button.btn.slim", { onclick: () => pick(0) }, "不要"), h("button.btn.slim.main", { onclick: () => post("add", { Items: [i] }) }, "开始追")], added: h("a", { href: "#/show/" + f.show }, "已开始追"), tracking: h("a", { href: "#/show/" + f.show }, "本来就在追"),
+    skip: h("button.btn.slim", { onclick: () => pick(f.pick || cs[0]?.id) }, "放回来"), pick: h("button.btn.slim", { onclick: () => pick(0) }, "都不是"), error: cs.length > 0 && h("button.btn.slim", { onclick: () => pick(f.pick || cs[0].id) }, "再试") }[f.state];
+  return h("div.found", { class: f.state === "skip" && "off" }, cover(c?.image), h("div.grow", {}, h("strong", {}, c ? nm(c) : f.title || f.origin), h("div.small", { class: f.state === "error" ? "bad" : "soft" }, f.state === "pick" ? "有几部相近，点一下你要的那部" : f.state === "none" ? f.note || "没有找到，可以打字告诉我它的原名" : f.state === "error" ? f.note : info), other), h("div.row", {}, ctl),
+    f.state === "pick" && h("div.picks", {}, cs.slice(0, 6).map(x => h("button.pick", { onclick: () => pick(x.id) }, cover(x.image), h("div.grow", {}, h("strong", {}, nm(x)), h("div.small.soft", {}, [x.date, x.platform].filter(Boolean).join(" · ")))))));
 }
 
-function home() {
-  const input = h("input", { type: "text", value: draft, placeholder: "想追什么？例如：我要追《FX 战士久留美》", "aria-label": "告诉助手想做什么", oninput: e => draft = e.target.value, id: "ask" });
-  const focus = document.activeElement?.id === "ask", at = document.activeElement?.selectionStart;
-  page("",
-    setupList(),
-    h("form.panel.ask", { onsubmit: e => { e.preventDefault(); if (draft.trim() && !busy) say(draft); } }, input,
-      h("button.btn.main", { disabled: busy }, busy ? "正在查找…" : "发送")),
-    reply && h("div.answer", { class: reply.err && "err" }, reply.text,
-      reply.choices?.length > 0 && h("div.picks", {}, reply.choices.map(c => h("button.pick", { type: "button", disabled: busy, onclick: () => say(draft, { ID: c.id, Typed: reply.typed }) },
-        cover(c.image), h("div.grow", {}, h("strong", {}, c.nameCn || c.name), h("div.small.soft", {}, c.name),
-          h("div.small.soft", {}, [c.date, c.platform, c.total && c.total + " 集"].filter(Boolean).join(" · "))))))),
-    h("div.cols", {},
-      h("div", {},
-        h("section.panel", {}, S.shows.length ? S.shows.map(showRow) : h("div.empty", {}, "还没有在追的番。在上面写一句想追什么就行。")),
-        S.shows.length > 0 && h("div.legend", {}, [["done", "可以看"], ["nosub", "缺字幕"], ["down", "下载中"], ["wait", "等资源"], ["", "未播出"]].map(([c, t]) => h("span", {}, h("i.cell", { class: c }), t)))),
-      h("aside.panel", {}, h("div.pad", {}, h("h2", {}, "最近动态")), feed(S.events || []),
-        S.setup.password && S.lanOn && S.lan.length > 0 && h("div.pad.small", {}, h("strong", {}, "在其他设备上打开"), S.lan.slice(0, 2).map(u => h("div.path", {}, u))))));
-  if (focus) { const i = document.getElementById("ask"); i.focus(); i.setSelectionRange(at, at); }
+// ---- 在追 ----
+function list() {
+  page("shows", h("div.cols", {},
+    h("div", {},
+      h("section.panel", {}, S.shows.length ? S.shows.map(showRow) : h("div.empty", {}, "还没有在追的番。到“对话”里说一句想追什么就行。")),
+      S.shows.length > 0 && h("div.legend", {}, [["done", "可以看"], ["nosub", "缺字幕"], ["down", "下载中"], ["wait", "等资源"], ["", "未播出"]].map(([c, t]) => h("span", {}, h("i.cell", { class: c }), t)))),
+    h("aside.panel", {}, h("div.pad", {}, h("h2", {}, "最近动态")), feed(S.events || []))));
 }
 
 function showRow(s) {
@@ -147,14 +211,14 @@ function feed(list) {
 // ---- 详情 ----
 let D = null;
 async function show(id, keep) {
-  try { D = await api("show?id=" + encodeURIComponent(id)); } catch (e) { toast(e.message); location.hash = "#/"; return; }
+  try { D = await api("show?id=" + encodeURIComponent(id)); } catch (e) { toast(e.message); location.hash = "#/shows"; return; }
   if (route()[1] !== id) return;
   drawShow();
   if (!keep) scrollTo(0, 0);
 }
 function drawShow() {
   const s = D, post = (p, b, m) => act(async () => { const r = await api(p, { ID: s.id, ...b }); await show(s.id, true).catch(() => {}); return r; }, m);
-  page("",
+  page("shows",
     h("div.hero", {}, cover(s.image), h("div.grow", {},
       h("h1", {}, s.name), h("p.soft", {}, s.origin),
       h("p", {}, s.source ? ["来源 ", h("span.tag.src", {}, srcName(s.source) + "，" + s.source.sub), s.pinned && " 由你指定"] : h("span.warn", {}, "还没有锁定来源")),
@@ -166,7 +230,8 @@ function drawShow() {
         h("button.btn.danger", { onclick: () => removeDialog(s) }, "不追了"),
         h("span.small.soft", {}, "上次检查 " + (when(s.lastCheck) || "还没有"), !s.paused && !zero(s.nextCheck) && "，下次 " + when(s.nextCheck))))),
     h("section.panel.block", {}, h("header", {}, h("h2", {}, "剧集")), s.eps.length ? s.eps.map(e => epRow(s, e, post)) : h("div.empty", {}, "还没有剧集信息")),
-    h("section.panel.block", {}, h("header", {}, h("h2.grow", {}, "可用来源"), s.pinned && h("button.btn.slim", { onclick: () => post("show/switch", { Key: "" }, "已恢复自动选择") }, "恢复自动选择")),
+    subPanel(s, post),
+    h("section.panel.block", {}, h("header", {}, h("h2.grow", {}, "视频来源"), s.pinned && h("button.btn.slim", { onclick: () => post("show/switch", { Key: "" }, "已恢复自动选择") }, "恢复自动选择")),
       (s.tracks || []).length ? s.tracks.slice(0, 15).map((t, i) => trackRow(s, t, i, post)) : h("div.empty", {}, "还没有找到资源，会持续检查")));
 }
 function epRow(s, e, post) {
@@ -196,6 +261,13 @@ function menu(key, items) {
 }
 document.addEventListener("click", () => { if (openMenu) { openMenu = null; if (route()[0] === "show") drawShow(); } });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && openMenu) { openMenu = null; drawShow(); } });
+function subPanel(s, post) {
+  const on = k => (s.subPick || "") === k, row = (k, title, tags, note) => h("div.track", { class: on(k) && "now" }, h("span"), h("div.grow", {}, h("div.row", {}, h("strong", {}, title), tags), h("div.small.soft", {}, note)),
+    on(k) ? h("span.tag.src", {}, "正在用") : h("button.btn.slim", { onclick: () => post("subs/pick", { Key: k }, "已选定，已下好的集会马上换") }, "用这个"));
+  return h("section.panel.block", {}, h("header", {}, h("h2.grow", {}, "字幕来源"), h("button.btn.slim", { disabled: s.subsBusy, onclick: () => post("subs/scan", {}, "正在查找") }, s.subsBusy ? "正在查找…" : "重新查找")),
+    row("", "自动选择", null, "先用视频内封的简体，没有就从频道里挑时间轴对得上的"),
+    (s.subs || []).map(x => row(x.key, x.platform, [h("span.tag", {}, x.lang === "cht" ? "繁体" : "简体"), (x.formats || []).map(f => h("span.tag", {}, f)), x.ai && h("span.tag.src", {}, "AI 归类")], `${(x.eps || []).length} 集 · ${x.sample || ""}`)));
+}
 function trackRow(s, t, i, post) {
   const now = s.source && s.source.key === t.key;
   return h("div.track", { class: now && "now" }, h("span.rank.num", {}, i + 1),
@@ -214,7 +286,7 @@ const ask = (title, text, okText, ok) => dialog(title, h("p", {}, text), okText,
 function removeDialog(s) {
   const box = h("input", { type: "checkbox" });
   dialog(`不再追《${s.name}》`, h("label.check", {}, box, h("span", {}, "同时删除程序下载的视频和字幕")), "不追了", async () => {
-    await act(() => api("show/remove", { ID: s.id, Files: box.checked }), "已停止追番"); location.hash = "#/";
+    await act(() => api("show/remove", { ID: s.id, Files: box.checked }), "已停止追番"); location.hash = "#/shows";
   });
 }
 function shift(s, e, post) {
@@ -306,18 +378,14 @@ function drawSettings() {
   };
   settings.tick = drawTG; drawTG();
 
-  const aiExtra = h("div"), drawAI = () => aiExtra.replaceChildren(...(c.llm.kind === "" ? [] : [
-    field(c.llm.kind === "claude" ? "API 密钥" : "API 密钥", secret("llm.key", "llmKey")),
-    field("模型", text("llm.model", { placeholder: c.llm.kind === "claude" ? "留空用默认模型" : "例如 deepseek-chat" })),
-    field("接口地址", text("llm.baseUrl", { placeholder: c.llm.kind === "claude" ? "留空用官方地址" : "例如 https://api.deepseek.com/v1" }))]));
-  drawAI();
-  const aiOut = out.cloneNode(), siteOut = h("div.small.soft"), qbOut = out.cloneNode();
+  const aiBox = h("div"); aiPanel(aiBox);
+  const siteOut = h("div.small.soft"), qbOut = out.cloneNode();
   const rootInput = text("root", { placeholder: "例如 D:\\追番" });
   const oldPw = h("input", { type: "password", placeholder: "现在的密码", autocomplete: "current-password" }), newPw = h("input", { type: "password", placeholder: "至少 6 位", autocomplete: "new-password", id: "newpw" });
   const autoBox = C.autostart !== undefined && h("label.check", {}, h("input", { type: "checkbox", checked: C.autostart, onchange: e => { C.autostart = e.target.checked; C.autoTouched = true; mark(); } }), h("span", {}, "开机后自动启动"));
 
   page("set", h("div.set", {},
-    h("aside", {}, [["root", "保存位置"], ["qb", "qBittorrent"], ["source", "来源优先级"], ["sub", "字幕样式"], ["tg", "Telegram"], ["ai", "AI"], ["lan", "访问与密码"], ["net", "网络代理"], ["note", "通知"]].map(([k, t]) => h("a", { href: "#/set/" + k }, t))),
+    h("aside", {}, [["root", "保存位置"], ["qb", "qBittorrent"], ["source", "来源优先级"], ["sub", "字幕样式"], ["tg", "Telegram"], ["ai", "AI"], ["lan", "设备与访问"], ["net", "网络代理"], ["note", "通知"]].map(([k, t]) => h("a", { href: "#/set/" + k }, t))),
     h("div", {},
       block("root", "保存位置",
         field("根目录", h("div.pair", {}, rootInput, h("button.btn", { type: "button", onclick: () => browse(rootInput) }, "浏览…")), "只影响之后新追的番"),
@@ -350,15 +418,12 @@ function drawSettings() {
         h("p.small.soft", {}, "用来从字幕频道下载简体中文字幕。在 ", h("a", { href: "https://my.telegram.org/apps", target: "_blank", rel: "noreferrer" }, "my.telegram.org"), " 登录后点 API development tools，创建一个应用就能得到下面两项。"),
         field("api_id", h("input", { type: "text", inputmode: "numeric", id: "f-apiid", value: c.tg.apiId || "", oninput: e => put("tg.apiId", parseInt(e.target.value) || 0) })), field("api_hash", secret("tg.apiHash", "tgHash")),
         field("登录", tgBox), field("字幕频道", lines("subtitle.channels", { rows: 2 }), "每行一个频道名或链接")),
-      block("ai", "AI（可选）",
-        h("p.small.soft", {}, "不用 AI 也能正常追番。配置后可以听懂更随意的说法，并在番名对不上时帮忙辨认。"),
-        field("服务", pick("llm.kind", [["", "不使用"], ["claude", "Claude"], ["openai", "OpenAI 兼容接口（DeepSeek 等）"]], () => { drawAI(); })), aiExtra,
-        h("div.row", {}, testBtn("ai", "测试 AI", aiOut), aiOut)),
-      block("lan", "访问与密码",
+      block("ai", "AI", aiBox),
+      block("lan", "设备与访问",
         tick("lan", "允许局域网里的其他设备访问"),
         C.lan.length > 0 && field("访问地址", h("div", {}, C.lan.map(u => h("div.path", {}, u))), C.has.password ? "在同一网络的电脑或手机浏览器里打开" : "先设置密码，其他设备才能打开"),
         field("端口", num("port", { step: 1 })),
-        field(C.has.password ? "更改密码" : "设置密码", h("div.pair", {}, C.has.password && oldPw, newPw, h("button.btn", { type: "button", onclick: () => act(async () => { await api("password", { Old: oldPw.value, New: newPw.value }); C.has.password = true; drawSettings(); location.hash = "#/set/lan"; }, "密码已保存，其他设备需要重新登录") }, "保存密码")), "忘记密码时，在小主机上打开程序可以直接重设")),
+        field(C.has.password ? "更改密码" : "设置密码", h("div.pair", {}, C.has.password && oldPw, newPw, h("button.btn", { type: "button", onclick: () => act(async () => { await api("password", { Old: oldPw.value, New: newPw.value }); C.has.password = true; drawSettings(); location.hash = "#/set/lan"; }, "密码已保存，其他设备需要重新登录") }, "保存密码")), "忘记密码时，在主端上打开程序可以直接重设")),
       block("net", "网络代理",
         field("代理", pick("proxy.mode", [["system", "跟随 Windows 系统代理"], ["none", "不使用代理"], ["custom", "指定代理地址"]])), field("代理地址", text("proxy.url", { placeholder: "例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:7891" }), "只在选了“指定代理地址”时使用"),
         h("p.small.soft", {}, C.proxyNow ? "现在使用 " + C.proxyNow : "现在没有使用代理")),
@@ -378,6 +443,36 @@ function drawSettings() {
     } catch (e) { toast(e.message); saveBtn.disabled = false; }
   }
 }
+// 选 AI：填密钥 → 认出是哪家 → 点一个模型。
+async function aiPanel(box) {
+  const all = await api("ai/providers"), key = h("input", { type: "password", autocomplete: "off", placeholder: "粘贴 API 密钥", "aria-label": "API 密钥" }), base = h("input", { type: "text", placeholder: "https://…/v1", "aria-label": "接口地址" }), models = h("div"), hint = h("div.small.soft");
+  const sel = h("select", { "aria-label": "服务商", onchange: () => pickP(sel.value) }, h("option", { value: "" }, "选择服务商"), [...all].sort((a, b) => b.top - a.top).map(p => h("option", { value: p.id }, p.name)), h("option", { value: "custom" }, "自定义接口"));
+  const baseRow = h("div.field", { hidden: true }, h("label.k", {}, "接口地址"), base);
+  const pickP = id => { sel.value = id; baseRow.hidden = id !== "custom"; models.replaceChildren(); };
+  key.oninput = async () => {
+    if (key.value.trim().length < 12) return;
+    const r = await api("ai/detect", { Key: key.value.trim() }).catch(() => null);
+    if (!r) return;
+    if (r.sure) { pickP(r.providers[0].id); hint.textContent = "看起来是 " + r.providers[0].name + " 的密钥"; load(); }
+    else hint.replaceChildren(r.providers.length ? "好几家的密钥都长这样，点一下是哪家：" : "认不出是哪家的，请在上面选", ...r.providers.map(p => h("button.btn.slim", { type: "button", onclick: () => { pickP(p.id); load(); } }, p.name)));
+  };
+  const args = () => ({ Provider: sel.value, Key: key.value.trim(), Base: sel.value === "custom" ? base.value.trim() : "" });
+  async function load() {
+    models.textContent = "正在读取模型列表…";
+    try {
+      const { models: l } = await api("ai/models", args());
+      models.replaceChildren(h("p.small.soft", {}, `共 ${l.length} 个模型，点一个就开始用`), h("div.list", {}, l.map(m => h("button", { type: "button", onclick: async () => {
+        toast("正在测试 " + m.name);
+        await act(() => api("ai/use", { ...args(), Model: m.id, Vision: m.vision }).then(async () => { C.aiName = sel.selectedOptions[0].textContent; const c = await api("config"); C.config.llm = c.config.llm; aiPanel(box); }), "AI 已接入");
+      } }, m.name || m.id, m.best && h("span.tag.src", {}, "推荐"), m.vision && h("span.tag", {}, "能看图")))));
+    } catch (e) { models.textContent = e.message; }
+  }
+  const c = C.config.llm;
+  box.replaceChildren(h("p.small.soft", {}, "AI 用来看图认番、听懂随意的说法、整理字幕来源。填好密钥会自动认出是哪家，再从列表里点一个模型。"),
+    ...(c.model ? [h("div.field", {}, h("span", {}, "正在使用"), h("div.row", {}, h("strong", {}, [C.aiName, c.model].filter(Boolean).join(" · ")), h("button.btn.slim", { type: "button", onclick: () => act(async () => { await api("ai/off", {}); C.config.llm = (await api("config")).config.llm; aiPanel(box); }, "已停用 AI") }, "停用")))] : []),
+    h("div.field", {}, h("label.k", {}, "API 密钥"), h("div", {}, key, hint)), h("div.field", {}, h("label.k", {}, "服务商"), sel), baseRow,
+    h("div.row", {}, h("button.btn", { type: "button", onclick: () => sel.value ? load() : toast("请先选择服务商") }, "列出全部模型")), models);
+}
 addEventListener("beforeunload", e => { if (dirty) e.preventDefault(); });
 
 // ---- 登录 ----
@@ -387,8 +482,8 @@ function gate(msg) {
   api0().then(s => {
     $app.replaceChildren(h("div.gate", {}, s.hasPassword
       ? h("form.panel", { onsubmit: async e => { e.preventDefault(); const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json", "X-ZF": "1" }, body: JSON.stringify({ Password: pw.value }) }); if (r.ok) boot(); else err.textContent = (await r.json()).error; } },
-        h("div.logo", {}, h("img", { src: "icon.svg", alt: "" }), "追番助手"), pw, err, h("button.btn.main", {}, "登录"))
-      : h("form.panel", {}, h("div.logo", {}, h("img", { src: "icon.svg", alt: "" }), "追番助手"), h("p", {}, msg || "请先在小主机上打开追番助手，到“设置 → 访问与密码”里设置密码，然后刷新这个页面。"))));
+        h("div.logo", {}, h("img", { src: "icon.svg", alt: "" }), "AY-Anime"), pw, err, h("button.btn.main", {}, "登录"))
+      : h("form.panel", {}, h("div.logo", {}, h("img", { src: "icon.svg", alt: "" }), "AY-Anime"), h("p", {}, msg || "请先在主端上打开 AY-Anime，到“设置 → 设备与访问”里设置访问密码，然后刷新这个页面。"))));
     pw.focus();
   });
 }
@@ -404,6 +499,7 @@ async function refresh() {
   S = await api("state");
   const [r, id] = route();
   if (r === "") home();
+  else if (r === "shows") list();
   else if (r === "show" && D?.id === id && !document.querySelector("dialog")) await show(id, true);
   else if (r === "log") await logs();
   else if (r === "set") settings.tick?.();
@@ -414,7 +510,8 @@ async function go() {
   if (r === "show") await show(x);
   else if (r === "log") await logs();
   else if (r === "set") { if (x && document.querySelector(".set")) document.getElementById("s-" + x)?.scrollIntoView(); else await settings(x); }
-  else { home(); scrollTo(0, 0); }
+  else if (r === "shows") { list(); scrollTo(0, 0); }
+  else { home(); scrollTo(0, document.body.scrollHeight); }
 }
 addEventListener("hashchange", () => go().catch(e => { console.error(e); toast(e.message); }));
 let stream;
@@ -422,7 +519,8 @@ async function boot() {
   const s = await api0();
   if (!s.in) return gate();
   S = await api("state"); await go();
-  stream?.close(); stream = new EventSource("/api/stream");
+  stream?.close(); stream = new EventSource("/api/stream?chat=1");
+  stream.addEventListener("chat", e => push(JSON.parse(e.data)));
   let t; stream.onmessage = () => { clearTimeout(t); t = setTimeout(() => refresh().catch(() => {}), 150); };
 }
 boot().catch(e => { $app.replaceChildren(h("div.gate", {}, h("p", {}, e.message + "，请确认它正在运行"))); });

@@ -112,6 +112,9 @@ func Run(a App) {
 	}, func() {})
 }
 
+// Quit 让 Run 返回。
+func Quit() { systray.Quit() }
+
 // TakeOverAutostart 把 1.x 的开机自启换成新程序的。
 func TakeOverAutostart() {
 	k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.QUERY_VALUE|registry.SET_VALUE)

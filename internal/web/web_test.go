@@ -270,6 +270,27 @@ func TestDiscoverAndLocal(t *testing.T) {
 	}
 	raw, _ := os.ReadFile(filepath.Join(s.dir, "core.json"))
 	_ = json.Unmarshal(raw, &core)
+	// 只有带着本机密钥才能让后台程序退出。
+	gone := make(chan bool, 1)
+	s.Exit = func() { gone <- true }
+	for _, x := range []struct {
+		key  string
+		code int
+	}{{"", 403}, {"wrong", 401}, {core.Key, 200}} {
+		q, _ := http.NewRequest("POST", fmt.Sprintf("http://127.0.0.1:%d/api/exit", core.Port), nil)
+		q.Header.Set("X-ZF", "1")
+		if x.key != "" {
+			q.Header.Set("Authorization", "Bearer "+x.key)
+		}
+		if resp, err := http.DefaultClient.Do(q); err != nil || resp.StatusCode != x.code {
+			t.Fatal(x, err, resp)
+		}
+	}
+	select {
+	case <-gone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("没有退出")
+	}
 	r, _ := http.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:%d/api/stream?chat=1", core.Port), nil)
 	r.Header.Set("Authorization", "Bearer "+core.Key)
 	resp, err := http.DefaultClient.Do(r)

@@ -46,6 +46,8 @@ type Server struct {
 	Version string
 	// Autostart 读取或设置开机自启，非 Windows 上为 nil。
 	Autostart func(set *bool) bool
+	// Exit 让后台程序退出。
+	Exit func()
 
 	// UDPPort 是自动发现用的端口，测试时可以改。
 	UDPPort int
@@ -291,6 +293,18 @@ func (s *Server) Handler() http.Handler {
 		s.dev.remove(in.ID)
 		return ok, nil
 	})
+	// 这台电脑改当连接端时，由本机界面停掉后台程序。
+	api("POST /api/exit", false, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		if s.Exit == nil || bearer(r) == "" || !s.atHost(r) {
+			return nil, apiError{403, "只能在主端本机操作"}
+		}
+		if s.Autostart != nil {
+			off := false
+			s.Autostart(&off)
+		}
+		time.AfterFunc(300*time.Millisecond, s.Exit)
+		return ok, nil
+	})
 	s.chatRoutes(api)
 	s.aiRoutes(api)
 	s.subRoutes(api)
@@ -473,7 +487,7 @@ func (s *Server) Handler() http.Handler {
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		mux.ServeHTTP(w, r)

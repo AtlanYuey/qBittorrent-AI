@@ -84,11 +84,17 @@ fn hello(a: &mut App) -> El {
 pub fn logo(size: f32) -> El {
     draw(move |c, r, al| {
         c.gradient(r, r.w * 0.235, rgb(0x19b3a0).a(al), rgb(0x0a6a60).a(al));
-        c.path(&parse("M9.700 6.300C9 5.900 8.200 6.400 8.200 7.200V14.200C8.200 15 9 15.500 9.700 15.100L15.800 11.600C16.500 11.200 16.500 10.200 15.800 9.800Z"), r, 0., rgb(0xffffff).a(al));
-        for (i, k) in [1., 1., 0.45].iter().enumerate() {
-            let w = r.w / 24.;
-            let col = if i == 2 { rgb(0xffc46b) } else { rgb(0xffffff).a(*k) };
-            c.fill(rect(r.x + w * (6.4 + 3.9 * i as f32), r.y + w * 17.4, w * 3.4, w * 1.5), w * 0.75, col.fade(al));
+        let white = rgb(0xffffff).a(al);
+        // 小尺寸下只留播放三角，看得更清楚。
+        if r.w <= 24. {
+            c.path(&parse("M9 6.200C8.100 5.700 7.200 6.200 7.200 7.300V16.700C7.200 17.800 8.100 18.300 9 17.800L17.600 13C18.500 12.500 18.500 11.500 17.600 11Z"), r, 0., white);
+            return;
+        }
+        c.path(&parse("M9.700 6.300C9 5.900 8.200 6.400 8.200 7.200V14.200C8.200 15 9 15.500 9.700 15.100L15.800 11.600C16.500 11.200 16.500 10.200 15.800 9.800Z"), r, 0., white);
+        let w = r.w / 24.;
+        for i in 0..3 {
+            let col = if i == 2 { rgb(0xffc46b).a(al) } else { white };
+            c.fill(rect(r.x + w * (6.4 + 3.9 * i as f32), r.y + w * 17.4, w * 3.4, w * 1.5), w * 0.75, col);
         }
     }).size(size, size)
 }

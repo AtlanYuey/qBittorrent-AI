@@ -112,10 +112,6 @@ impl Item {
         self.icon = Some(i);
         self
     }
-    pub fn bad(mut self) -> Item {
-        self.bad = true;
-        self
-    }
     pub fn tick(mut self, on: bool) -> Item {
         self.on = on;
         self

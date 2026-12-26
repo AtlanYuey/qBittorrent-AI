@@ -45,5 +45,8 @@ func OpenUI() {}
 // OldRunning 在非 Windows 上不可用。
 func OldRunning() bool { return false }
 
+// Quit 让 Run 返回。
+func Quit() { _ = syscall.Kill(os.Getpid(), syscall.SIGTERM) }
+
 // TakeOverAutostart 在非 Windows 上不可用。
 func TakeOverAutostart() {}

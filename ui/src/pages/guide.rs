@@ -1,7 +1,7 @@
 //! 首次启动的引导：先问这台电脑做什么，再一步步设好。
 use super::*;
 use crate::app::NAME;
-use crate::link::{Found, discover};
+use crate::link::{Found, core_alive, discover, stop_core};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -67,6 +67,9 @@ fn role(a: &mut App) -> El {
 }
 
 fn start_host(a: &mut App) {
+    if a.prefs.role != "host" {
+        a.notes.insert("fresh".into(), Ok(a.prefs.role.clone()));
+    }
     a.prefs.role = "host".into();
     a.prefs.save();
     a.step = 1;
@@ -75,10 +78,32 @@ fn start_host(a: &mut App) {
 }
 
 fn start_client(a: &mut App) {
+    if !core_alive() {
+        return find(a);
+    }
+    ask(a, "改成连接端？", "这台电脑现在是主端。改成连接端后，它的后台程序会停下，不再在这台电脑上下载；记录和已下载的文件都会留着，以后可以改回来。", "改成连接端", false, None, |a, _| {
+        a.net.stop();
+        let tx = a.tx.clone();
+        a.busy.insert("role".into());
+        std::thread::spawn(move || {
+            let r = stop_core();
+            let _ = tx.send(Box::new(move |a: &mut App| {
+                a.busy.remove("role");
+                match r {
+                    Ok(()) => find(a),
+                    Err(e) => a.oops(&e),
+                }
+            }));
+            os::wake();
+        });
+    });
+}
+fn find(a: &mut App) {
     a.net.stop();
     a.prefs.role = "client".into();
     a.step = 1;
     a.chosen = None;
+    a.found.clear();
     search(a);
 }
 
@@ -102,6 +127,13 @@ fn host(a: &mut App) -> El {
     match a.step {
         1 => {
             let had = !old.is_empty();
+            // 新选为主端的电脑，默认开机就在后台运行；从旧版升级来的保持原来的设置。
+            if let Some(Ok(from)) = a.notes.remove("fresh")
+                && (from == "client" || !had)
+                && c.get("autostart").and_then(|x| x.as_bool()) == Some(false)
+            {
+                settings::set_autostart(a, true);
+            }
             let root = settings::folder_row(a);
             let auto = settings::autostart(a, &c);
             let shows = a.state.l("shows").len();

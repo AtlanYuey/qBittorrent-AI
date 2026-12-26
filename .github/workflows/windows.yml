@@ -7,8 +7,70 @@ permissions:
   contents: read
 jobs:
   build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: 准备工具
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-gnu
+          rustup default stable
+          sudo apt-get update -qq && sudo apt-get install -y -qq mingw-w64 nsis zip
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ui/target
+          key: ui-${{ hashFiles('ui/Cargo.lock', 'ui/build.rs') }}
+      - name: 单元测试
+        run: |
+          (go vet ./... && go test ./...) & a=$!
+          (cd ui && cargo test --locked) & b=$!
+          wait $a; wait $b
+      - name: 打包
+        run: ./build.sh
+      - name: 上传安装包
+        uses: actions/upload-artifact@v7
+        with:
+          name: AY-Anime-Setup
+          path: dist/AY-Anime-Setup-*.exe
+      - name: 准备测试用的 1.0 安装包和假 AI
+        run: |
+          git worktree add old 627d903
+          (cd old && mkdir -p dist && ./build.sh 1.0.0)
+          mkdir -p tools-out && mv old/dist/ZhuiFan-Setup-1.0.0.exe tools-out/
+          GOOS=windows CGO_ENABLED=0 go build -o tools-out/fakeai.exe ./tools/fakeai
+      - uses: actions/upload-artifact@v7
+        with:
+          name: test-tools
+          path: tools-out/
+          retention-days: 3
+  windows:
+    needs: build
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          path: got
+      - name: 升级、界面、互联、卸载
+        shell: pwsh
+        run: ./installer/test.ps1 -Setup (Get-Item got/AY-Anime-Setup/*.exe) -OldSetup got/test-tools/ZhuiFan-Setup-1.0.0.exe -FakeAI got/test-tools/fakeai.exe
+      - name: 上传截图和日志
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: out/
+  e2e:
+    runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -16,35 +78,6 @@ jobs:
           go-version-file: go.mod
       - name: 单元测试
         run: go test ./...
-      - name: 准备 NSIS
-        shell: pwsh
-        run: |
-          if (-not (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
-      - name: 打包
-        shell: bash
-        run: ./build.sh 1.0.0
-      - name: 上传安装包
-        uses: actions/upload-artifact@v7
-        with:
-          name: ZhuiFan-Setup
-          path: dist/ZhuiFan-Setup-*.exe
-      - name: 安装并运行
-        shell: pwsh
-        run: ./installer/smoke.ps1
-      - name: 上传截图和日志
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: smoke
-          path: smoke/
-  e2e:
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
       - name: 安装 ffmpeg
         shell: pwsh
         run: if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { choco install ffmpeg-shared -y --no-progress }

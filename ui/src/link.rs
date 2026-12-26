@@ -64,6 +64,26 @@ fn local() -> Option<Conn> {
     Some(Conn { addr: format!("127.0.0.1:{}", v.i("port")), token: v.s("key").into() })
 }
 
+/// 本机的后台程序是不是正在运行。
+pub fn core_alive() -> bool {
+    local().and_then(|c| c.addr.parse().ok()).is_some_and(|a| std::net::TcpStream::connect_timeout(&a, Duration::from_millis(400)).is_ok())
+}
+/// 停掉本机的后台程序，并取消它的开机自启。
+pub fn stop_core() -> Result<(), String> {
+    let Some(c) = local() else { return Ok(()) };
+    let r = http::send(&c.addr, &c.token, "POST", "/api/exit", "application/json", b"{}", Duration::from_secs(5))?;
+    if r.code != 200 {
+        return Err("没能停掉这台电脑上的后台程序，请在右下角托盘里退出它".into());
+    }
+    for _ in 0..50 {
+        if !core_alive() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Ok(())
+}
+
 pub struct Net {
     pub conn: Arc<Mutex<Conn>>,
     round: Arc<AtomicU64>,

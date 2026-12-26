@@ -30,7 +30,6 @@ pub enum At {
     Center,
     End,
     Stretch,
-    Between,
 }
 
 pub struct Txt {
@@ -75,7 +74,6 @@ pub struct El {
     pub wrap: bool,
     pub bg: Color,
     pub over: Color, // 鼠标悬停时叠加的颜色
-    pub to: Option<Color>,
     pub radius: f32,
     pub line: (f32, Color),
     pub shade: f32,
@@ -84,7 +82,6 @@ pub struct El {
     pub scroll: Option<String>,
     pub stick: bool,
     pub on: Option<Act>,
-    pub alt: Option<Act>,
     pub grab: bool,
     pub group: bool,
     pub reveal: bool,
@@ -146,7 +143,6 @@ pub fn new(dir: Dir) -> El {
         wrap: false,
         bg: NONE,
         over: NONE,
-        to: None,
         radius: 0.,
         line: (0., NONE),
         shade: 0.,
@@ -155,7 +151,6 @@ pub fn new(dir: Dir) -> El {
         scroll: None,
         stick: false,
         on: None,
-        alt: None,
         grab: false,
         group: false,
         reveal: false,
@@ -228,20 +223,15 @@ impl El {
         trbl(t: f32, r: f32, b: f32, l: f32) s => s.pad = [t, r, b, l];
         gap(v: f32) s => s.gap = v;
         wrap() s => s.wrap = true;
-        top() s => s.align = At::Start;
         stretch() s => s.align = At::Stretch;
         middle() s => { s.align = At::Center; s.just = At::Center };
-        centered() s => s.align = At::Center;
-        between() s => s.just = At::Between;
         at_end() s => s.just = At::End;
         own(a: At) s => s.own = Some(a);
         hug() s => s.own = Some(At::Start);
         bg(c: Color) s => s.bg = c;
         over(c: Color) s => s.over = c;
-        to(c: Color) s => s.to = Some(c);
         r(v: f32) s => s.radius = v;
         line(c: Color) s => s.line = (1., c);
-        line_w(w: f32, c: Color) s => s.line = (w, c);
         shade(v: f32) s => s.shade = v;
         clip() s => s.clip = true;
         group() s => s.group = true;
@@ -262,10 +252,6 @@ impl El {
     }
     pub fn on(mut self, f: impl Fn(&mut App) + 'static) -> El {
         self.on = Some(Rc::new(f));
-        self
-    }
-    pub fn alt(mut self, f: impl Fn(&mut App) + 'static) -> El {
-        self.alt = Some(Rc::new(f));
         self
     }
     pub fn disabled(mut self, v: bool) -> El {
@@ -679,14 +665,13 @@ pub fn place(e: &mut El, r: Rect, vis: Rect, cx: &mut Ctx) {
                 At::End if grow == 0. => rest.max(0.),
                 _ => 0.,
             };
-            let more = if e.just == At::Between && n > 1 && grow == 0. { rest.max(0.) / (n - 1) as f32 } else { 0. };
             for (i, x, kw, mut kh) in hs {
                 let k = &e.kids[i];
                 if let (Len::Grow(g), None) = (k.h, &e.scroll) {
                     kh = (rest.max(0.) * g / grow).clamp(k.min.1, k.max.1);
                 }
                 spots.push((i, rect(inner.x + x, inner.y + y - off, kw, kh)));
-                y += kh + gap + more;
+                y += kh + gap;
             }
         }
         Dir::Row if e.wrap => {
@@ -703,7 +688,6 @@ pub fn place(e: &mut El, r: Rect, vis: Rect, cx: &mut Ctx) {
                 At::End => rest,
                 _ => 0.,
             };
-            let more = if e.just == At::Between && ws.len() > 1 { rest / (ws.len() - 1) as f32 } else { 0. };
             let align = e.align;
             for ((i, k), w) in e.kids.iter_mut().enumerate().filter(|(_, k)| k.abs.is_none()).zip(ws) {
                 let how = k.own.unwrap_or(align);
@@ -719,7 +703,7 @@ pub fn place(e: &mut El, r: Rect, vis: Rect, cx: &mut Ctx) {
                     _ => 0.,
                 };
                 spots.push((i, rect(inner.x + x, inner.y + y, w, h)));
-                x += w + gap + more;
+                x += w + gap;
             }
         }
         Dir::Stack => {
@@ -760,7 +744,7 @@ pub fn layout(root: &mut El, ui: &mut Ui, c: &mut dyn Canvas) {
 
 impl El {
     fn live(&self) -> bool {
-        self.on.is_some() || self.block || self.grab || matches!(self.kind, Kind::Field(_)) || self.alt.is_some()
+        self.on.is_some() || self.block || self.grab || matches!(self.kind, Kind::Field(_))
     }
     /// 坐标下最上层的可交互元素。
     pub fn find(&self, x: f32, y: f32) -> Option<&El> {
@@ -828,9 +812,7 @@ fn draw_el(e: &El, ui: &mut Ui, c: &mut dyn Canvas, l: &Look) {
     if e.shade > 0. {
         shadow(c, r, e.radius, e.shade, e.shade * 0.3, 0.2 * a * ui.theme.shade);
     }
-    if let Some(b) = e.to {
-        c.gradient(r, e.radius, e.bg.fade(a), b.fade(a));
-    } else if e.bg.a > 0. {
+    if e.bg.a > 0. {
         c.fill(r, e.radius, e.bg.fade(a));
     }
     if hot && e.over.a > 0. {

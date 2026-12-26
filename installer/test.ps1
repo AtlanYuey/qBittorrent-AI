@@ -1,0 +1,160 @@
+﻿# 在真实 Windows 上检查：装 1.0 → 直接装新版转换 → 数据都在 → 用界面走一遍 → 卸载 → 全新安装。
+# 参数：新安装包、1.0 安装包、假 AI 程序。
+param([string]$Setup, [string]$OldSetup, [string]$FakeAI)
+$ErrorActionPreference = 'Stop'
+$Setup, $OldSetup, $FakeAI = $Setup, $OldSetup, $FakeAI | ForEach-Object { (Resolve-Path $_).Path }
+New-Item -ItemType Directory -Force out | Out-Null
+$out = "$PWD\out"
+$here = $PSScriptRoot
+$script:failed = $false
+function Check($name, $ok, $detail = '') {
+  if ($ok) { Write-Host "::notice title=$name::通过 $detail" } else { Write-Host "::error title=$name::失败 $detail"; $script:failed = $true }
+}
+function Until($sec, $what) {
+  $end = (Get-Date).AddSeconds($sec)
+  while ((Get-Date) -lt $end) { try { $r = & $what; if ($r) { return $r } } catch { }; Start-Sleep -Milliseconds 300 }
+  return $null
+}
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class Win { [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
+[DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); }
+'@
+# 把图片缩成 JPEG 写进日志，没有下载权限的环境里也能看。
+function Log-Image($bmp, $name) {
+  $ms = New-Object System.IO.MemoryStream
+  $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+  $s = [Convert]::ToBase64String($ms.ToArray())
+  Write-Host "SHOT-$name-BEGIN"
+  for ($i = 0; $i -lt $s.Length; $i += 8000) { Write-Host $s.Substring($i, [Math]::Min(8000, $s.Length - $i)) }
+  Write-Host "SHOT-$name-END"
+}
+function Screen-Shot($name) {
+  $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+  [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+  $bmp.Save("$out\$name.png"); Log-Image $bmp $name
+}
+$dir = "$env:ProgramFiles\AY-Anime"; $exe = "$dir\AY-Anime.exe"; $data = "$env:APPDATA\AY-Anime"
+# 按脚本操作界面。
+function Run-UI($name, $lines) {
+  Set-Content "$out\$name.txt" $lines -Encoding utf8
+  $p = Start-Process $exe -ArgumentList '--script', "`"$out\$name.txt`"", '--out', "`"$out`"", '--w', '1160', '--h', '780' -PassThru -RedirectStandardOutput "$out\$name.log"
+  $null = $p.Handle
+  if (-not $p.WaitForExit(120000)) { $p.Kill(); Check "界面：$name" $false '超时' } else { Check "界面：$name" ($p.ExitCode -eq 0) "退出码 $($p.ExitCode)" }
+  Get-Content "$out\$name.log" -Encoding utf8 | Where-Object { $_ -notmatch '^✓' } | Write-Host
+  foreach ($l in $lines) { if ($l -match '^shot (.+)$' -and (Test-Path "$out\$($Matches[1]).png")) { $b = [System.Drawing.Image]::FromFile("$out\$($Matches[1]).png"); Log-Image $b $Matches[1]; $b.Dispose() } }
+  if (Test-Path "$out\failed.png") { $b = [System.Drawing.Image]::FromFile("$out\failed.png"); Log-Image $b "$name-failed"; $b.Dispose(); Remove-Item "$out\failed.png" }
+  if (Test-Path "$data\ui-error.log") { Write-Host "ui-error.log：$(Get-Content "$data\ui-error.log" -Raw)"; Remove-Item "$data\ui-error.log" }
+}
+function Core { Get-Content "$data\core.json" -Raw | ConvertFrom-Json }
+function Api($path, $body) {
+  $c = Core; $h = @{ Authorization = "Bearer $($c.key)"; 'X-ZF' = '1' }; $u = "http://127.0.0.1:$($c.port)/api/$path"
+  if ($null -eq $body) { return Invoke-RestMethod $u -Headers $h -TimeoutSec 20 }
+  Invoke-RestMethod $u -Method Post -Headers $h -TimeoutSec 60 -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json -Depth 6)))
+}
+function Rules($n) { (netsh advfirewall firewall show rule name="$n" verbose | Out-String) }
+function RunKey { Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' }
+$os = Get-CimInstance Win32_OperatingSystem
+Write-Host "::notice title=系统::$($os.Caption) $($os.Version)"
+$fake = Start-Process $FakeAI -PassThru
+
+Write-Host '==== 一、装 1.0，追一部番 ===='
+Start-Process $OldSetup -ArgumentList '/S' -Wait
+$old = "$env:ProgramFiles\ZhuiFan"
+Check '装好 1.0' (Test-Path "$old\ZhuiFan.exe")
+Start-Process "$old\ZhuiFan.exe" -ArgumentList '--tray'
+$null = Until 30 { Invoke-RestMethod http://127.0.0.1:8686/api/session }
+function OldApi($path, $body) { Invoke-RestMethod "http://127.0.0.1:8686/api/$path" -Method Post -Headers @{ 'X-ZF' = '1' } -ContentType 'application/json; charset=utf-8' -TimeoutSec 60 -Body ([Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json -Depth 6))) }
+$root = "$env:TEMP\追番"
+OldApi config @{ config = @{ root = $root; seedRatio = 3.5; qb = @{ url = 'http://127.0.0.1:8080'; user = 'admin'; pass = 'PlainSecret' } } } | Out-Null
+$added = $false
+foreach ($i in 1..3) { try { $added = (OldApi add @{ ID = 622288; Typed = 'FX 战士久留美' }).name; break } catch { Write-Host $_; Start-Sleep 3 } }
+Check '1.0 里追了一部番' $added $added
+Start-Sleep 2
+
+Write-Host '==== 二、不卸载，直接装新版 ===='
+Start-Process $Setup -ArgumentList '/S' -Wait
+Check '新程序' ((Test-Path $exe) -and (Test-Path "$dir\ay-core.exe") -and (Test-Path "$dir\fonts\AtlanYueySansSC-Regular.ttf"))
+Check '旧程序已清掉' (-not (Test-Path $old) -and -not (Get-Process ZhuiFan -ErrorAction SilentlyContinue))
+Check '旧卸载项已清掉' (-not (Test-Path 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ZhuiFan'))
+$k = Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AY-Anime'
+Check '应用列表' ($k.DisplayName -eq 'AY-Anime' -and $k.InstallLocation -eq $dir) "$($k.DisplayName) $($k.DisplayVersion)"
+Check '开机自启已转换' ((RunKey).'AY-Anime' -like '*ay-core.exe*--tray*' -and -not (RunKey).ZhuiFan) (RunKey).'AY-Anime'
+Check '防火墙规则' ((Rules 'AY-Anime') -match 'LocalSubnet' -and (Rules 'ZhuiFan') -notmatch 'LocalSubnet')
+$links = @("$env:ProgramData\Microsoft\Windows\Start Menu\Programs", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs", [Environment]::GetFolderPath('Desktop'), "$env:PUBLIC\Desktop") | ForEach-Object { Get-ChildItem $_ -Filter *.lnk -ErrorAction SilentlyContinue } | ForEach-Object Name
+Check '快捷方式' ($links -contains 'AY-Anime.lnk' -and $links -notcontains '追番助手.lnk') ($links -join ' ')
+$auto = Until 25 { (Test-Path "$data\core.json") -and (Get-Process ay-core -ErrorAction SilentlyContinue) }
+Check '装完后台自动接着运行' $auto
+if (-not $auto) { Start-Process "$dir\ay-core.exe" -ArgumentList '--tray' }
+$st = Until 25 { Api state }
+Check '在追的番还在' ($st.shows.name -contains $added) ($st.shows.name -join '、')
+$cf = Api config
+Check '设置还在' ($cf.config.root -eq $root -and $cf.config.seedRatio -eq 3.5 -and $cf.config.qb.user -eq 'admin' -and $cf.has.qbPass) "$($cf.config.root) $($cf.config.seedRatio)"
+Check '密码仍加密' ((Get-Content "$data\config.json" -Raw) -match '"pass": "enc:')
+Check '旧数据文件夹已搬走' (-not (Test-Path "$env:APPDATA\ZhuiFan"))
+Get-Content "$data\ay-anime.log" -Encoding utf8 | Select-Object -Last 12 | Write-Host
+
+Write-Host '==== 三、用界面走一遍 ===='
+Run-UI 'upgrade' @('wait 欢迎使用', 'sleep 600', 'shot u0', 'click 主端', 'wait 下载到哪里', 'sleep 500', 'shot u1', 'click 继续', 'wait 连接 qBittorrent', 'sleep 400', 'shot u2', 'click 以后再说',
+  'wait 接入 AI', 'click 从 280', 'wait 常用', 'sleep 500', 'shot u3', 'click 自定义接口', 'wait 读取模型', 'focus ai:key', 'type test-key-0123456789', 'focus ai:base', 'type http://127.0.0.1:18999/v1', 'click 读取模型', 'wait 能看图', 'click demo-vl-max', 'wait AI 已接入', 'wait 继续', 'click 继续',
+  'wait 在另一台电脑', 'sleep 500', 'shot u4', 'click 开始使用', 'wait 想追什么', 'sleep 500', 'shot u5')
+Run-UI 'chat' @('wait 想追什么', "image $here\..\tools\fakeai\season.png", 'sleep 400', 'key Enter', 'wait 摇曳露营 60', 'sleep 2500', 'shot v0', 'click 在追', 'sleep 1500', 'shot v1', 'click FX', 'sleep 1500', 'shot v2',
+  'click 设置', 'sleep 500', 'click 字幕样式', 'sleep 900', 'shot v3', 'click 设备与访问', 'sleep 900', 'shot v4', 'mem')
+
+Write-Host '==== 四、连接端：另一份设置，自动找到主端并配对 ===='
+$code = (Api pair/new @{}).code
+$name = (Api session).name
+$env:AY_DATA = "$out\client"
+Run-UI 'client' @('wait 欢迎使用', 'click 连接端', "wait $name 15", 'sleep 500', 'shot x0', "click $name", 'wait 连接到', "type $code", 'key Enter', 'wait 想追什么', 'sleep 1500', 'shot x1')
+Remove-Item Env:AY_DATA
+Check '设备列表里有这台' (@(Api devices).Count -ge 1) (@(Api devices).name -join '、')
+
+Write-Host '==== 五、真实窗口 ===='
+Start-Process $exe
+$p = Until 20 { Get-Process AY-Anime -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } }
+Start-Sleep 5
+$p.Refresh()
+Check '窗口标题' ($p.MainWindowTitle -eq 'AY-Anime') $p.MainWindowTitle
+$r = New-Object Win+R; [Win]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
+$a = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+Check '窗口完整显示' ($r.L -ge $a.Left -and $r.T -ge $a.Top -and $r.Rt -le $a.Right -and $r.B -le $a.Bottom) "$($r.L),$($r.T)-$($r.Rt),$($r.B) / $a"
+Screen-Shot 'window'
+function Hit($x, $y) { [Win]::SendMessageW($p.MainWindowHandle, 0x84, [IntPtr]::Zero, [IntPtr](($y -shl 16) -bor ($x -band 0xffff))).ToInt64() }
+Check '最大化按钮支持贴靠布局' ((Hit ($r.Rt - 69) ($r.T + 20)) -eq 9) "$(Hit ($r.Rt - 69) ($r.T + 20))"
+Check '标题栏可以拖动' ((Hit ([int](($r.L + $r.Rt) / 2)) ($r.T + 14)) -eq 2)
+Check '边缘可以调整大小' ((Hit ($r.Rt - 2) ($r.B - 2)) -eq 17)
+[Win]::SendMessageW($p.MainWindowHandle, 0x112, [IntPtr]0xF030, [IntPtr]::Zero) | Out-Null
+Start-Sleep 2; Screen-Shot 'maximized'
+[Win]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
+Write-Host "最大化后：$($r.L),$($r.T)-$($r.Rt),$($r.B)"
+[Win]::SendMessageW($p.MainWindowHandle, 0x112, [IntPtr]0xF120, [IntPtr]::Zero) | Out-Null
+Start-Sleep 20
+foreach ($n in 'AY-Anime', 'ay-core') { $q = Get-Process $n; $c0 = $q.TotalProcessorTime; Start-Sleep 5; $q.Refresh(); Write-Host "::notice title=占用 $n::专用内存 $([math]::Round($q.PrivateMemorySize64/1MB,1)) MB，工作集 $([math]::Round($q.WorkingSet64/1MB,1)) MB，5 秒内用了 CPU $([math]::Round(($q.TotalProcessorTime-$c0).TotalMilliseconds)) 毫秒" }
+Start-Process $exe; Start-Sleep 3
+Check '只开一个窗口' (@(Get-Process AY-Anime).Count -eq 1)
+$p.CloseMainWindow() | Out-Null; Start-Sleep 3
+Check '关窗后界面退出、后台继续' (-not (Get-Process AY-Anime -ErrorAction SilentlyContinue) -and (Get-Process ay-core -ErrorAction SilentlyContinue))
+
+Write-Host '==== 六、覆盖安装和卸载 ===='
+Start-Process $Setup -ArgumentList '/S' -Wait
+Check '覆盖安装后后台接着运行' (Until 25 { (Get-Process ay-core -ErrorAction SilentlyContinue) -and (Api state).shows.Count -ge 1 })
+Copy-Item "$data\ay-anime.log" $out
+Start-Process "$dir\uninstall.exe" -ArgumentList '/S' -Wait; Start-Sleep 6
+Check '卸载' (-not (Test-Path $dir) -and -not (RunKey).'AY-Anime' -and (Rules 'AY-Anime') -notmatch 'LocalSubnet')
+Check '卸载保留设置' (Test-Path "$data\config.json")
+
+Write-Host '==== 七、全新安装 ===='
+Move-Item $data "$out\old-data"
+Start-Process $Setup -ArgumentList '/S' -Wait; Start-Sleep 3
+Check '没选用途前不启动后台' (-not (Get-Process ay-core -ErrorAction SilentlyContinue))
+Run-UI 'fresh' @('wait 欢迎使用', 'click 主端', 'wait 下载到哪里 40', 'sleep 1500', 'shot f1')
+Check '界面启动了后台' (Get-Process ay-core -ErrorAction SilentlyContinue)
+Check '主端默认开机自启' ((RunKey).'AY-Anime' -like '*--tray*') (RunKey).'AY-Anime'
+Run-UI 'switch' @('wait 想追什么', 'click 设置', 'click 设备与访问', 'click 更改用途…', 'wait 欢迎使用', 'click 连接端', 'wait 改成连接端？', 'sleep 300', 'shot f2', 'click 改成连接端', 'wait 选择主端', 'sleep 500')
+Check '改成连接端后后台停下' (-not (Get-Process ay-core -ErrorAction SilentlyContinue) -and -not (RunKey).'AY-Anime')
+Stop-Process $fake -Force
+if ($failed) { exit 1 }

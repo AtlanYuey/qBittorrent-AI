@@ -92,6 +92,7 @@ func run(tray bool, dir string, port int) error {
 	e.StartQB = func() bool { return local(cfg.Get().QB.URL) && desktop.StartQB() }
 	s := web.New(dir, cfg, e, t)
 	s.Version = version
+	s.Exit = desktop.Quit
 	if desktop.Supported {
 		s.Autostart = desktop.Autostart
 	}

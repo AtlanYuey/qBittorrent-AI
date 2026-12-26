@@ -37,6 +37,9 @@ fn main() {
 #[cfg(not(windows))]
 fn main() {
     use script::{Out, Script};
+    if let Some(d) = option("--icon") {
+        return icon(std::path::Path::new(&d));
+    }
     let num = |n: &str, d: f32| option(n).and_then(|x| x.parse().ok()).unwrap_or(d);
     let (w, h, scale) = (num("--w", 1120.), num("--h", 760.), num("--scale", 1.));
     let fonts = std::path::PathBuf::from(option("--fonts").expect("要用 --fonts 指定字体文件夹"));
@@ -72,4 +75,35 @@ fn main() {
         }
     }
     std::process::exit(s.failed as i32);
+}
+
+/// 用界面里同一个图形生成 icon.ico 和 icon.png。
+#[cfg(not(windows))]
+fn icon(dir: &std::path::Path) {
+    let all = [16u32, 20, 24, 32, 40, 48, 64, 128, 256];
+    let pngs: Vec<Vec<u8>> = all
+        .iter()
+        .map(|&n| {
+            let mut c = soft::Soft::new(n, n, 1., &[]);
+            c.pix.fill(tiny_skia::Color::TRANSPARENT);
+            // 四周留一点边，和其他 Windows 图标一样大小。
+            let m = if n >= 32 { n as f32 / 24. } else { 0. };
+            if let el::Kind::Draw(f) = pages::chat::logo(1.).kind {
+                f(&mut c, gfx::rect(m, m, n as f32 - 2. * m, n as f32 - 2. * m), 1.);
+            }
+            c.pix.encode_png().unwrap()
+        })
+        .collect();
+    let mut o = vec![0, 0, 1, 0, all.len() as u8, 0];
+    let mut at = 6 + 16 * all.len() as u32;
+    for (n, p) in all.iter().zip(&pngs) {
+        let k = (*n % 256) as u8;
+        o.extend([k, k, 0, 0, 1, 0, 32, 0]);
+        o.extend((p.len() as u32).to_le_bytes());
+        o.extend(at.to_le_bytes());
+        at += p.len() as u32;
+    }
+    pngs.iter().for_each(|p| o.extend(p));
+    std::fs::write(dir.join("icon.ico"), o).unwrap();
+    std::fs::write(dir.join("icon.png"), pngs.last().unwrap()).unwrap();
 }

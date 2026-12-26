@@ -8,6 +8,7 @@ use crate::link::*;
 use crate::os;
 use crate::pages;
 use crate::theme;
+use crate::widgets::item;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read;
@@ -142,7 +143,6 @@ pub struct App {
     pub code: Option<(String, i64)>,
     pub flag: bool, // 弹窗里的勾选框
     pub glass: bool,
-    pub max: bool, // 窗口已最大化
     pub last_rect: Rect,
     synced: HashMap<String, String>,
     fetching: HashMap<String, Option<Instant>>,
@@ -196,7 +196,6 @@ impl App {
             code: None,
             flag: false,
             glass,
-            max: false,
             last_rect: Rect::default(),
             synced: HashMap::new(),
             fetching: HashMap::new(),
@@ -612,10 +611,12 @@ impl App {
         if self.link == Link::On && self.polled.elapsed() > Duration::from_secs(every) {
             self.refresh();
         }
-        n != self.toasts.len() || self.ui.focus.is_some()
+        n != self.toasts.len() || self.ui.focus.is_some() && self.ui.active
     }
-    pub fn image_failed(&self, key: &str) -> bool {
-        self.fetching.get(key).is_some_and(|t| t.is_some())
+    /// 显卡重置后，图片都要重新载入。
+    pub fn forget_images(&mut self) {
+        self.ui.images.clear();
+        self.fetching.clear();
     }
     pub fn drop_image(&mut self, key: &str) {
         self.fetching.remove(key);
@@ -743,9 +744,19 @@ impl App {
         };
         let r = e.r;
         if right {
-            if let Some(f) = e.alt.clone() {
+            if let Kind::Field(f) = &e.kind {
+                let (key, pass) = (f.key.clone(), f.pass);
+                self.focus(&key);
                 self.last_rect = rect(x, y, 0., 0.);
-                f(self);
+                let some = !self.ui.edit(&key).selected().is_empty() && !pass;
+                let mut l = vec![];
+                if some {
+                    l.push(item("剪切", |a| a.copy(true)));
+                    l.push(item("复制", |a| a.copy(false)));
+                }
+                l.push(item("粘贴", |a| a.paste()));
+                l.push(item("全选", move |a| a.ui.edit(&key).all()));
+                self.popup(l);
             }
             return;
         }
@@ -822,7 +833,24 @@ impl App {
             pages::ai::typed(self);
         }
     }
+    fn copy(&mut self, cut: bool) {
+        let Some(k) = self.ui.focus.clone() else { return };
+        let e = self.ui.edit(&k);
+        if !e.selected().is_empty() {
+            os::set_clip(e.selected());
+            if cut {
+                e.delete(true, false);
+                self.edited(&k);
+            }
+        }
+    }
     pub fn paste(&mut self) {
+        if self.page == Page::Chat && self.sheets.is_empty() && !self.guide {
+            let l = os::clip_files();
+            if !l.is_empty() {
+                return self.add_files(l);
+            }
+        }
         if self.page == Page::Chat && self.sheets.is_empty() && !self.guide && let Some(b) = os::clip_image() {
             self.add_image(b);
             return;
@@ -911,14 +939,7 @@ impl App {
             Key::Tab => return self.tab_to(m.shift),
             Key::Char(x) if m.ctrl => match x {
                 'a' => ed.all(),
-                'c' | 'x' if !pass => {
-                    if !ed.selected().is_empty() {
-                        os::set_clip(ed.selected());
-                        if x == 'x' {
-                            ed.delete(true, false);
-                        }
-                    }
-                }
+                'c' | 'x' if !pass => self.copy(x == 'x'),
                 'z' => ed.undo(m.shift),
                 'y' => ed.undo(true),
                 _ => {}

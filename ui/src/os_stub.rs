@@ -35,8 +35,8 @@ pub fn set_clip(s: &str) {
 pub fn clip_image() -> Option<Vec<u8>> {
     CLIP.lock().unwrap().1.take()
 }
-pub fn set_clip_image(b: Vec<u8>) {
-    CLIP.lock().unwrap().1 = Some(b);
+pub fn clip_files() -> Vec<PathBuf> {
+    vec![]
 }
 pub fn open(_: &str) {}
 pub fn pick_images() -> Vec<PathBuf> {

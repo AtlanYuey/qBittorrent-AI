@@ -35,6 +35,7 @@ dependencies = [
  "serde_json",
  "tiny-skia",
  "windows",
+ "windows-numerics",
 ]
 
 [[package]]
