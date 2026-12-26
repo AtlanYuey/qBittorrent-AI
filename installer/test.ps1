@@ -40,9 +40,9 @@ function Screen-Shot($name) {
 }
 $dir = "$env:ProgramFiles\AY-Anime"; $exe = "$dir\AY-Anime.exe"; $data = "$env:APPDATA\AY-Anime"
 # 按脚本操作界面。
-function Run-UI($name, $lines) {
+function Run-UI($name, $lines, $more = @()) {
   Set-Content "$out\$name.txt" $lines -Encoding utf8
-  $p = Start-Process $exe -ArgumentList '--script', "`"$out\$name.txt`"", '--out', "`"$out`"", '--w', '1160', '--h', '780' -PassThru -RedirectStandardOutput "$out\$name.log"
+  $p = Start-Process $exe -ArgumentList (@('--script', "`"$out\$name.txt`"", '--out', "`"$out`"", '--w', '1160', '--h', '700') + $more) -PassThru -RedirectStandardOutput "$out\$name.log"
   $null = $p.Handle
   if (-not $p.WaitForExit(90000)) { $p.Kill(); Check "界面：$name" $false '超时' } else { Check "界面：$name" ($p.ExitCode -eq 0) "退出码 $($p.ExitCode)" }
   Get-Content "$out\$name.log" -Encoding utf8 | Where-Object { $_ -notmatch '^✓' } | Write-Host
@@ -60,6 +60,7 @@ function Rules($n) { (netsh advfirewall firewall show rule name="$n" verbose | O
 function RunKey { Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' }
 $os = Get-CimInstance Win32_OperatingSystem
 Write-Host "::notice title=系统::$($os.Caption) $($os.Version)"
+try { Set-DisplayResolution -Width 1920 -Height 1080 -Force; Start-Sleep 2 } catch { Write-Host "分辨率没改成：$_" }
 $fake = Start-Process $FakeAI -PassThru
 
 Write-Host '==== 一、装 1.0，追一部番 ===='
@@ -104,6 +105,11 @@ Run-UI 'upgrade' @('wait 欢迎使用', 'sleep 600', 'shot u0', 'click 主端', 
   'wait 在另一台电脑', 'sleep 500', 'shot u4', 'click 开始使用', 'wait 想追什么', 'sleep 500', 'shot u5')
 Run-UI 'chat' @('wait 想追什么', "image $here\..\tools\fakeai\season.png", 'sleep 400', 'key Enter', 'wait 摇曳露营 60', 'sleep 2500', 'shot v0', 'click 在追', 'sleep 1500', 'shot v1', 'click FX', 'sleep 1500', 'shot v2',
   'click 设置', 'sleep 500', 'click 字幕', 'wait 字号', 'sleep 900', 'shot v3', 'click 设备与访问', 'sleep 900', 'shot v4', 'mem')
+
+$themes = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+Set-ItemProperty $themes AppsUseLightTheme 0
+Run-UI 'dark' @('wait 在追', 'sleep 1500', 'shot d0', 'click 在追', 'sleep 800', 'click FX', 'wait 字幕来源', 'sleep 800', 'shot d1', 'click 设置', 'click AI', 'sleep 1200', 'shot d2') @('--scale', '1.5')
+Set-ItemProperty $themes AppsUseLightTheme 1
 
 Write-Host '==== 四、连接端：另一份设置，自动找到主端并配对 ===='
 $code = (Api pair/new @{}).code

@@ -97,11 +97,11 @@ unsafe fn start() -> Result<()> {
         let glass = backdrop(h);
         let mut app = App::new(glass);
         let mut paint = Paint::new(h, &fonts())?;
-        let scale = GetDpiForWindow(h) as f32 / 96.;
+        let arg = |n: &str| crate::option(n).and_then(|s| s.parse::<f32>().ok());
+        let scale = arg("--scale").unwrap_or(GetDpiForWindow(h) as f32 / 96.);
         paint.scale = scale;
         app.ui.scale = scale;
         app.ui.active = true;
-        let arg = |n: &str| crate::option(n).and_then(|s| s.parse::<f32>().ok());
         let (w, hh) = (arg("--w").unwrap_or(if app.prefs.w > 0. { app.prefs.w } else { 1160. }), arg("--h").unwrap_or(if app.prefs.h > 0. { app.prefs.h } else { 780. }));
         // 居中，并且不超出屏幕。
         let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };

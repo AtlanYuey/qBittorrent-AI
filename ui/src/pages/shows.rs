@@ -85,6 +85,9 @@ pub fn list(a: &mut App) -> El {
         let eps = x.l("eps");
         let skip = eps.iter().position(|e| e.s("state") != "done").unwrap_or(eps.len().saturating_sub(1)).saturating_sub(6).min(eps.len().saturating_sub(24));
         let cells: Vec<El> = eps.iter().skip(skip).take(24).map(|e| cell(&t, e, 23.).tip(&format!("第 {} 集：{}", e.s("label"), ep_text(e)))).collect();
+        // 放不下时标出前后各省略了几集。
+        let left = eps.len() - skip - cells.len();
+        let hid = |n: usize| (n > 0).then(|| row![text(format!("+{n}")).px(11.).color(t.faint).lines(1)].middle().h(23.).pads(0., 2.));
         let source = x.at("source");
         let done = eps.iter().filter(|e| e.s("state") == "done").count();
         let total = if x.i("total") > 0 { x.i("total") as usize } else { eps.len() };
@@ -93,7 +96,7 @@ pub fn list(a: &mut App) -> El {
             col![
                 row![text(x.s("name")).px(15.).semi().lines(1).grow(), text(format!("{done}/{total}")).px(12.5).color(t.soft).lines(1)].gap(8.),
                 row![(!source.is_null()).then(|| tag(&src(source), t.accent)), text(status(x)).px(12.5).color(t.soft).lines(1).grow()].gap(8.),
-                row![cells].gap(4.).wrap().trbl(6., 0., 0., 0.),
+                row![hid(skip), cells, hid(left)].gap(4.).wrap().trbl(6., 0., 0., 0.),
             ].gap(4.).grow().own(At::Start)
         ].gap(14.).pad(12.).r(14.).bg(t.card).line(t.line).over(t.hover).w(cw).min_h(144.).alpha(if x.b("paused") || x.b("finished") { 0.7 } else { 1. }).on(move |a| a.open_show(&id))
     }).collect();
