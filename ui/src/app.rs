@@ -658,6 +658,7 @@ impl App {
         self.jobs();
         self.ui.now = Instant::now();
         self.ui.busy = false;
+        self.ui.spin = false;
         self.ui.wants.clear();
         for (k, b) in std::mem::take(&mut self.loaded) {
             let max = if k.starts_with("full:") { 2400 } else { (360. * self.ui.scale) as u32 };

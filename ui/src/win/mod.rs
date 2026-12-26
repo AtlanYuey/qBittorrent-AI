@@ -33,6 +33,7 @@ struct Win {
     app: App,
     paint: Paint,
     ticked: Instant,
+    played: Instant,
     drawn: Instant,
     dark: Option<bool>,
     high: Option<u16>,
@@ -117,6 +118,7 @@ unsafe fn start() -> Result<()> {
             app,
             paint,
             ticked: now,
+            played: now,
             drawn: now,
             dark: None,
             high: None,
@@ -313,6 +315,8 @@ impl Win {
             let busy = self.app.frame(&mut self.paint);
             if !self.paint.end() || busy {
                 self.ask();
+            } else if self.app.ui.spin {
+                SetTimer(Some(self.hwnd), 2, 90, None);
             }
             let dark = self.app.ui.theme.dark;
             if self.dark != Some(dark) {
@@ -395,7 +399,11 @@ impl Win {
                     let _ = ValidateRect(Some(self.hwnd), None);
                 }
                 self.draw();
-                if self.ticked.elapsed() > Duration::from_millis(600) && self.script.is_none() {
+                // 连续重画时系统不发定时器消息，在这里补上。
+                if self.script.is_some() && self.played.elapsed() > Duration::from_millis(40) {
+                    self.play();
+                }
+                if self.ticked.elapsed() > Duration::from_millis(600) {
                     self.tick();
                 }
                 return Some(0);
@@ -403,6 +411,9 @@ impl Win {
             WM_SIZE => {
                 if w.0 as u32 == SIZE_MINIMIZED { self.paint.trim() } else { self.draw() }
                 return Some(0);
+            }
+            WM_TIMER if w.0 == 2 => {
+                let _ = unsafe { KillTimer(Some(self.hwnd), 2) };
             }
             WM_TIMER => {
                 if self.script.is_some() {
@@ -575,6 +586,7 @@ impl Win {
     }
     /// 按脚本操作一步。
     fn play(&mut self) {
+        self.played = Instant::now();
         let mut s = self.script.take().unwrap();
         let o = s.step(&mut self.app, &mut self.paint);
         self.script = Some(s);

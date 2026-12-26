@@ -342,6 +342,7 @@ pub struct Ui {
     pub active: bool,       // 窗口在前台
     pub max: bool,          // 窗口已最大化
     pub busy: bool,         // 有动画在进行，要继续画
+    pub spin: bool, // 有转圈的动画，每秒画十来帧就够
     pub now: Instant,
     pub start: Instant,
     pub blink: Instant,
@@ -380,6 +381,7 @@ impl Ui {
             active: true,
             max: false,
             busy: false,
+            spin: false,
             now,
             start: now,
             blink: now,
@@ -861,7 +863,7 @@ fn draw_el(e: &El, ui: &mut Ui, c: &mut dyn Canvas, l: &Look) {
             }
         }
         Kind::Spin(col) => {
-            ui.busy = true;
+            ui.spin = true;
             let n = ((ui.now - ui.start).as_secs_f32() * 11.) as usize;
             let (cx, cy) = inner.center();
             let k = inner.w / 2.;

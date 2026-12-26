@@ -90,7 +90,12 @@ fn start_client(a: &mut App) {
             let _ = tx.send(Box::new(move |a: &mut App| {
                 a.busy.remove("role");
                 match r {
-                    Ok(()) => find(a),
+                    Ok(()) => {
+                        // 还没连上就关掉的话，下次打开重新问用途，免得又当成主端启动。
+                        a.prefs.role.clear();
+                        a.prefs.save();
+                        find(a);
+                    }
                     Err(e) => a.oops(&e),
                 }
             }));

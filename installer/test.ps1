@@ -45,7 +45,7 @@ function Run-UI($name, $lines, $more = @()) {
   $p = Start-Process $exe -ArgumentList (@('--script', "`"$out\$name.txt`"", '--out', "`"$out`"", '--w', '1160', '--h', '700') + $more) -PassThru -RedirectStandardOutput "$out\$name.log"
   $null = $p.Handle
   if (-not $p.WaitForExit(90000)) { $p.Kill(); Check "界面：$name" $false '超时' } else { Check "界面：$name" ($p.ExitCode -eq 0) "退出码 $($p.ExitCode)" }
-  Get-Content "$out\$name.log" -Encoding utf8 | Where-Object { $_ -notmatch '^✓' } | Write-Host
+  Get-Content "$out\$name.log" -Encoding utf8 | Write-Host
   foreach ($l in $lines) { if ($l -match '^shot (.+)$' -and (Test-Path "$out\$($Matches[1]).png")) { $b = [System.Drawing.Image]::FromFile("$out\$($Matches[1]).png"); Log-Image $b $Matches[1]; $b.Dispose() } }
   if (Test-Path "$out\failed.png") { $b = [System.Drawing.Image]::FromFile("$out\failed.png"); Log-Image $b "$name-failed"; $b.Dispose(); Remove-Item "$out\failed.png" }
   if (Test-Path "$data\ui-error.log") { Write-Host "ui-error.log：$(Get-Content "$data\ui-error.log" -Raw)"; Remove-Item "$data\ui-error.log" }
