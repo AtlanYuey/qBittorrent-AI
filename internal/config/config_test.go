@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,7 +13,8 @@ import (
 // 从 2.0 升级：关掉的站保持关掉，新增的站默认打开，用户改过的来源顺序不动。
 func TestUpgrade(t *testing.T) {
 	dir := t.TempDir()
-	old := `{"root":"/x","order":["CR","B-Global","字幕组","Baha"],"groups":["喵萌奶茶屋"],"sites":["AnimeGarden","蜜柑计划","AniBT"],"pollMinutes":15,"waitHours":6}`
+	root, _ := json.Marshal(filepath.Join(dir, "追番")) // 各系统的完整路径写法不同
+	old := `{"root":` + string(root) + `,"order":["CR","B-Global","字幕组","Baha"],"groups":["喵萌奶茶屋"],"sites":["AnimeGarden","蜜柑计划","AniBT"],"pollMinutes":15,"waitHours":6}`
 	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(old), 0o644); err != nil {
 		t.Fatal(err)
 	}
