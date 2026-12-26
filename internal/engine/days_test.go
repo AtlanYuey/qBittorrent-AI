@@ -51,49 +51,40 @@ func newEngine(t *testing.T, now string) (*Engine, func(string) time.Time) {
 
 func TestDays(t *testing.T) {
 	e, at := newEngine(t, "2026-12-26 20:00")
-	eps := func(first string) (l []bangumi.Episode) {
-		for i := range 12 {
-			l = append(l, bangumi.Episode{Ep: float64(i + 1), Sort: float64(i + 1), AirDate: at(first+" 00:00").AddDate(0, 0, 7*i).Format("2006-01-02")})
-		}
-		return
-	}
 	ep := func(n float64, pub, added, state, sub string) *Ep {
-		x := &Ep{N: n, State: state, Published: at(pub), Added: at(added), Sub: Sub{State: sub}}
+		x := &Ep{N: n, State: state, Published: at(pub), Added: at(added), Progress: 0.4, Sub: Sub{State: sub}}
 		x.Born = born(x.Published, x.Added)
 		return x
 	}
 	e.save(func(s *State) {
-		// 昨天 25:30（26 日凌晨 1:30）更新，已经可以看。
-		s.Shows["a"] = &Show{ID: "a", Name: "甲", Subject: bangumi.Subject{Episodes: eps("2026-10-09")}, Eps: map[string]*Ep{"12": ep(12, "2026-12-26 01:30", "2026-12-26 01:36", EpDone, SubEmbedded)}}
-		// 今天刚出、还在下载；另外同一天补下了 1～3 集旧的。
-		s.Shows["b"] = &Show{ID: "b", Name: "乙", Subject: bangumi.Subject{Episodes: eps("2026-10-10")}, Eps: map[string]*Ep{
-			"1": ep(1, "2026-10-10 23:00", "2026-12-26 12:00", EpDone, SubHard), "2": ep(2, "2026-10-17 23:00", "2026-12-26 12:00", EpDone, SubHard), "3": ep(3, "2026-10-24 23:00", "2026-12-26 12:00", EpDone, SubHard),
-			"12": ep(12, "2026-12-26 19:50", "2026-12-26 19:55", EpDownloading, SubNone)}}
-		// 上周六 23:40 更新了第 4 集，今天该有第 5 集。
-		s.Shows["c"] = &Show{ID: "c", Name: "丙", Subject: bangumi.Subject{Episodes: eps("2026-11-28")}, Eps: map[string]*Ep{"4": ep(4, "2026-12-19 23:40", "2026-12-19 23:45", EpDone, SubEmbedded)}}
-		// 昨天该更新，到现在还没有。
-		s.Shows["d"] = &Show{ID: "d", Name: "丁", Subject: bangumi.Subject{Episodes: eps("2026-12-04")}, Eps: map[string]*Ep{"3": ep(3, "2026-12-18 22:00", "2026-12-18 22:05", EpDone, SubEmbedded)}}
-		// 明天才更新的，不能算进今天。
-		s.Shows["f"] = &Show{ID: "f", Name: "己", Subject: bangumi.Subject{Episodes: eps("2026-12-06")}, Eps: map[string]*Ep{"3": ep(3, "2026-12-20 23:40", "2026-12-20 23:45", EpDone, SubEmbedded)}}
-		// 缺字幕。
-		s.Shows["e"] = &Show{ID: "e", Name: "戊", Eps: map[string]*Ep{"7": ep(7, "2026-12-25 21:00", "2026-12-25 21:05", EpDone, SubWaiting)}}
+		// 上周和昨天 25:30 各更新一集：只列最新的那一集。
+		s.Shows["a"] = &Show{ID: "a", Name: "甲", Eps: map[string]*Ep{
+			"11": ep(11, "2026-12-19 01:30", "2026-12-19 01:36", EpDone, SubEmbedded), "12": ep(12, "2026-12-26 01:30", "2026-12-26 01:36", EpDone, SubEmbedded)}}
+		// 今天刚出、还在下载；之后又补下了旧的第 1 集，不影响排在哪天。
+		s.Shows["b"] = &Show{ID: "b", Name: "乙", Eps: map[string]*Ep{
+			"1": ep(1, "2026-10-10 23:00", "2026-12-26 19:58", EpDone, SubHard), "12": ep(12, "2026-12-25 22:50", "2026-12-25 22:55", EpDownloading, SubNone)}}
+		// 今天才开始追，一次补齐三集。
+		s.Shows["c"] = &Show{ID: "c", Name: "丙", Eps: map[string]*Ep{
+			"1": ep(1, "2026-10-10 23:00", "2026-12-26 12:00", EpDone, SubHard), "2": ep(2, "2026-10-17 23:00", "2026-12-26 12:00", EpDone, SubHard), "3": ep(3, "2026-10-24 23:00", "2026-12-26 12:00", EpDone, SubHard)}}
+		// 今天更新，缺字幕。
+		s.Shows["d"] = &Show{ID: "d", Name: "丁", Eps: map[string]*Ep{"7": ep(7, "2026-12-26 18:00", "2026-12-26 18:05", EpDone, SubWaiting), "8": {N: 8, State: EpWaiting}}}
+		// 早就完结的也列，排在最后，写上年份。
+		s.Shows["e"] = &Show{ID: "e", Name: "戊", Finished: true, Eps: map[string]*Ep{"12": ep(12, "2025-12-20 22:00", "2025-12-20 22:05", EpDone, SubEmbedded)}}
+		// 一集都没有的不列。
+		s.Shows["f"] = &Show{ID: "f", Name: "己", Eps: map[string]*Ep{"1": {N: 1, State: EpWaiting}}}
 	})
 	var got []string
 	for _, d := range e.Days() {
 		for _, r := range d.Rows {
-			got = append(got, fmt.Sprintf("%s(%d) %s %s %s %s %v", d.Title, d.Ago, r.Name, r.Eps, r.Clock, r.State, r.Late))
+			got = append(got, fmt.Sprintf("%s(%d) %s %s %s %s", d.Title, d.Ago, r.Name, r.Eps, r.Clock, r.State))
 		}
 	}
 	want := []string{
-		"12月26日 周六(0) 乙 12 19:50 down false",
-		"12月26日 周六(0) 乙 01-03 12:00 ready true",
-		"12月26日 周六(0) 丙 05 23:40 soon false",
-		"12月25日 周五(1) 戊 07 21:00 sub false",
-		"12月25日 周五(1) 甲 12 25:30 ready false",
-		"12月25日 周五(1) 丁 04 22:00 wait false",
-		"12月20日 周日(6) 己 03 23:40 ready false",
-		"12月19日 周六(7) 丙 04 23:40 ready false",
-		"12月18日 周五(8) 丁 03 22:00 ready false",
+		"12月26日 周六(0) 丁 07 18:00 sub",
+		"12月26日 周六(0) 丙 01-03 12:00 ready",
+		"12月25日 周五(1) 甲 12 25:30 ready",
+		"12月25日 周五(1) 乙 12 22:50 down",
+		"2025年12月20日 周六(371) 戊 12 22:00 ready",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("得到\n%s\n应为\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -153,7 +144,7 @@ func TestDaysAbroad(t *testing.T) {
 		return strings.Join(l, " ")
 	}
 	for now, want := range map[string]string{
-		"2026-12-26 06:30": "0:01@23:00 0:02@30:10", // 当地 25 日 23:30
+		"2026-12-26 06:30": "0:02@30:10 0:01@23:00", // 当地 25 日 23:30
 		"2026-12-26 07:30": "0:02@06:10 1:01@23:00", // 当地 26 日 0:30
 		"2026-12-26 23:30": "0:02@06:10 1:01@23:00",
 	} {

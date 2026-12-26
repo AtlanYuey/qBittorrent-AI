@@ -15,18 +15,16 @@ func born(published, added time.Time) time.Time {
 	return added
 }
 
-// DayRow 是更新表里的一行：一部番在这一天更新了哪几集。
+// DayRow 是更新表里的一行：一部番最近一次更新了哪一集。
 type DayRow struct {
 	Show     string    `json:"show"`
 	Name     string    `json:"name"`
 	Image    string    `json:"image"`
-	Eps      string    `json:"eps"` // 12、01-11
-	N        []float64 `json:"n"`
+	Eps      string    `json:"eps"` // 12；同一天到了好几集时是 01-11
 	At       time.Time `json:"at"`
 	Clock    string    `json:"clock"` // 25:30 这样的写法
-	State    string    `json:"state"` // ready=可以看、sub=缺字幕、down=下载中、wait=还没拿到、soon=预计今天更新、error
+	State    string    `json:"state"` // ready=可以看、sub=缺字幕、down=下载中、error
 	Progress float64   `json:"progress"`
-	Late     bool      `json:"late"` // 补下的旧集
 	Note     string    `json:"note"`
 }
 
@@ -50,9 +48,7 @@ func DayOf(t time.Time, end int, loc *time.Location) (day time.Time, clock strin
 	return time.Date(y, m, d, 0, 0, 0, 0, loc), fmt.Sprintf("%02d:%02d", h, t.Minute())
 }
 
-const dayBack = 14 // 更新表列出最近多少天
-
-// Days 列出最近每天更新了哪些番。
+// Days 把在追的番按最近一次更新的日期排好，新的在前。每部番只出现一次，没有更新的日子不列。
 func (e *Engine) Days() []Day {
 	c, now := e.cfg.Get(), e.now()
 	loc := c.Zone()
@@ -62,140 +58,78 @@ func (e *Engine) Days() []Day {
 	if here := time.Date(y, m, dd, 0, 0, 0, 0, loc); here.Before(today) {
 		today = here
 	}
-	ago := func(day time.Time) int { return int(math.Round(today.Sub(day).Hours() / 24)) }
-	days := map[int]*Day{}
-	at := func(n int) *Day {
-		if days[n] == nil {
-			d := today.AddDate(0, 0, -n)
-			days[n] = &Day{Date: d.Format("2006-01-02"), Ago: n, Title: fmt.Sprintf("%d月%d日 周%s", d.Month(), d.Day(), []string{"日", "一", "二", "三", "四", "五", "六"}[d.Weekday()])}
+	when := func(x *Ep) (ago int, at time.Time, clock string) {
+		if at = x.Born; at.IsZero() {
+			at = born(x.Published, x.Added)
 		}
-		return days[n]
+		day, clock := DayOf(at, c.DayEnd, loc)
+		if ago = int(math.Round(today.Sub(day).Hours() / 24)); ago < 0 { // 还没翻页时出的，先放在今天，钟点接着往上数
+			h, m := 0, 0
+			_, _ = fmt.Sscanf(clock, "%d:%d", &h, &m)
+			ago, clock = 0, fmt.Sprintf("%02d:%02d", h-24*ago, m)
+		}
+		return ago, at, clock
 	}
-	at(0)
-	at(1)
+	rank := map[string]int{"ready": 0, "sub": 1, "down": 2, "error": 3}
+	days := map[int]*Day{}
 	e.db.view(func(s *State) {
 		for id, sh := range s.Shows {
-			rows := map[string]*DayRow{}
-			base := DayRow{Show: id, Name: sh.Name, Image: sh.Subject.Image}
-			var last *Ep // 最近一次正常更新的
+			var got []*Ep
 			for _, x := range sh.Sorted() {
-				if x.State != EpDownloading && x.State != EpDone && x.State != EpError {
-					continue
+				if x.State == EpDownloading || x.State == EpDone || x.State == EpError {
+					got = append(got, x)
 				}
-				t := x.Born
-				if t.IsZero() {
-					t = born(x.Published, x.Added)
-				}
-				late := x.Added.Sub(x.Published) >= 48*time.Hour && t.Sub(x.Published) >= 48*time.Hour
-				if !late && (last == nil || x.N > last.N) {
-					last = x
-				}
-				day, clock := DayOf(t, c.DayEnd, loc)
-				n := ago(day)
-				if n >= dayBack {
-					continue
-				}
-				if n < 0 { // 还没翻页时出的，先放在今天，钟点接着往上数
-					h, m := 0, 0
-					_, _ = fmt.Sscanf(clock, "%d:%d", &h, &m)
-					n, clock = 0, fmt.Sprintf("%02d:%02d", h-24*n, m)
-				}
-				r := DayRow{State: "ready", At: t, Clock: clock, Late: late, Progress: x.Progress, Note: x.Note}
-				switch {
-				case x.State == EpDownloading && x.Old == nil:
-					r.State = "down"
-				case x.State == EpError:
-					r.State = "error"
-				case x.Sub.State == SubNone, x.Sub.State == SubWaiting, x.Sub.State == SubFailed:
-					if c.Subtitle.Enabled {
-						r.State = "sub"
-					}
-				}
-				// 同一天、同样情况的几集合成一行。
-				k := fmt.Sprint(n, r.State, late)
-				if o := rows[k]; o != nil {
-					o.N = append(o.N, x.N)
-					o.Progress = min(o.Progress, r.Progress)
-					if t.After(o.At) {
-						o.At, o.Clock = t, clock
-					}
-					continue
-				}
-				r.Show, r.Name, r.Image, r.N = base.Show, base.Name, base.Image, []float64{x.N}
-				rows[k] = &r
 			}
-			for k, r := range rows {
-				var n int
-				_, _ = fmt.Sscan(k, &n)
-				r.Eps = EpRanges(r.N)
-				d := at(n)
-				d.Rows = append(d.Rows, *r)
-			}
-			if sh.Paused || sh.Finished {
+			if len(got) == 0 {
 				continue
 			}
-			// 今天该更新、昨天该更新却还没拿到的。
-			for _, p := range sh.Subject.Episodes {
-				if x := sh.Eps[EpKey(p.Ep)]; p.Ep < sh.From || x != nil && x.State != EpWaiting && x.State != "" {
+			// 以最新的一集为准；同一天到的其他集数并在一起。
+			ago, _, _ := when(got[len(got)-1])
+			r := DayRow{Show: id, Name: sh.Name, Image: sh.Subject.Image, State: "ready", Progress: 1}
+			var n []float64
+			for _, x := range got {
+				d, at, clock := when(x)
+				if d != ago {
 					continue
 				}
-				var when, due time.Time
-				clock := ""
-				if last != nil && p.Ep == last.N+1 {
-					t := last.Born
-					if t.IsZero() {
-						t = born(last.Published, last.Added)
-					}
-					due = t.AddDate(0, 0, 7)
-					when, clock = DayOf(due, c.DayEnd, loc)
-					if a, err := time.ParseInLocation("2006-01-02", p.AirDate, loc); err == nil && a.Sub(when).Abs() > 36*time.Hour {
-						when, clock, due = a, "", time.Time{} // 停播、改档时以公布的日期为准
-					}
-				} else if a, err := time.ParseInLocation("2006-01-02", p.AirDate, loc); err == nil {
-					when = a
-				} else {
-					continue
+				n = append(n, x.N)
+				if at.After(r.At) {
+					r.At, r.Clock = at, clock
 				}
-				n := ago(when)
-				if n < 0 || n > 1 {
-					continue
+				state := "ready"
+				switch {
+				case x.State == EpDownloading && x.Old == nil:
+					state = "down"
+					r.Progress = min(r.Progress, x.Progress)
+				case x.State == EpError:
+					state = "error"
+				case c.Subtitle.Enabled && (x.Sub.State == SubNone || x.Sub.State == SubWaiting || x.Sub.State == SubFailed):
+					state = "sub"
 				}
-				r := base
-				r.State, r.N, r.Eps, r.Clock, r.At = "soon", []float64{p.Ep}, EpLabel(p.Ep), clock, when
-				if n == 0 && now.Before(due.Add(30*time.Minute)) {
-					// 还没到平常更新的时间
-				} else if x := sh.Eps[EpKey(p.Ep)]; x != nil && x.Note != "" {
-					r.State, r.Note = "wait", x.Note
-				} else if n > 0 {
-					r.State = "wait"
+				if rank[state] > rank[r.State] {
+					r.State, r.Note = state, x.Note
 				}
-				d := at(n)
-				d.Rows = append(d.Rows, r)
-				break
 			}
+			r.Eps = EpRanges(n)
+			if days[ago] == nil {
+				d := today.AddDate(0, 0, -ago)
+				title := fmt.Sprintf("%d月%d日 周%s", d.Month(), d.Day(), []string{"日", "一", "二", "三", "四", "五", "六"}[d.Weekday()])
+				if d.Year() != today.Year() {
+					title = fmt.Sprintf("%d年%s", d.Year(), title)
+				}
+				days[ago] = &Day{Date: d.Format("2006-01-02"), Ago: ago, Title: title}
+			}
+			days[ago].Rows = append(days[ago].Rows, r)
 		}
 	})
 	out := []Day{}
 	for _, d := range days {
 		sort.Slice(d.Rows, func(a, b int) bool {
-			x, y := d.Rows[a], d.Rows[b]
-			if p, q := x.State == "soon" || x.State == "wait", y.State == "soon" || y.State == "wait"; p != q {
-				return q
+			if x, y := d.Rows[a], d.Rows[b]; !x.At.Equal(y.At) {
+				return x.At.After(y.At)
 			}
-			if x.Late != y.Late {
-				return y.Late
-			}
-			if x.Clock != y.Clock {
-				return x.Clock < y.Clock
-			}
-			if x.Name != y.Name {
-				return x.Name < y.Name
-			}
-			return x.Eps < y.Eps
+			return d.Rows[a].Name < d.Rows[b].Name
 		})
-		if d.Rows == nil {
-			d.Rows = []DayRow{}
-		}
 		out = append(out, *d)
 	}
 	sort.Slice(out, func(a, b int) bool { return out[a].Ago < out[b].Ago })

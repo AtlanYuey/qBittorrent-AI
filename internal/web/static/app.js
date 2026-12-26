@@ -186,22 +186,14 @@ function foundRow(f, i, post) {
 
 // ---- 更新表 ----
 function dayRow(r) {
-  const soon = r.state === "soon" || r.state === "wait";
-  const st = { ready: ["good", "✓ 可以看了"], sub: ["warn", "还缺字幕"], down: ["", "下载中 " + Math.floor(100 * (r.progress || 0)) + "%"], error: ["bad", "出错了"], wait: ["warn", "还没有资源"], soon: ["soft", "还没更新"] }[r.state] || ["", ""];
-  return h("a.day", { href: "#/show/" + r.show, class: r.state === "soon" && "soon" }, h("span.num.small.soft", {}, r.clock ? (soon ? "约 " : "") + r.clock : "—"), cover(r.image),
-    h("div.grow", {}, h("div.cut", {}, r.name), h("div.small.soft", {}, `第 ${r.eps} 集`, r.late && [" ", h("span.tag", {}, "补齐")], (r.state === "wait" || r.state === "error") && r.note && " · " + r.note)), h("span.small", { class: st[0] }, st[1]));
+  const st = { ready: ["good", "✓ 可以看了"], sub: ["warn", "还缺字幕"], down: ["", "下载中 " + Math.floor(100 * (r.progress || 0)) + "%"] }[r.state] || ["bad", "出错了"];
+  return h("a.day", { href: "#/show/" + r.show }, h("span.num.small.soft", {}, r.clock), cover(r.image),
+    h("div.grow", {}, h("div.cut", {}, r.name), h("div.small.soft", {}, `第 ${r.eps} 集`, r.state === "error" && r.note && " · " + r.note)), h("span.small", { class: st[0] }, st[1]));
 }
 function days() {
-  const l = S.days || [], set = h("p.small.soft.daynote", {}, S.dayNote, "　", h("a", { href: "#/set/days" }, "调整"));
-  if (!S.shows.length || l.length < 2) return page("days", h("section.panel", {}, h("div.empty", {}, "追了番以后，每天下好的新集数会按天列在这里。")));
-  const card = (d, plan, when, none) => {
-    const soon = d.rows.filter(r => r.state === "soon"), out = d.rows.filter(r => r.state !== "soon");
-    return h("section.panel.block", {}, h("header", {}, h("h2", {}, plan), h("span.small.soft", {}, `${when}更新的，${d.title}`)), out.length ? out.map(dayRow) : h("div.pad.small.soft", {}, none),
-      soon.length > 0 && [h("div.more.small.soft", {}, `今天还会更新 ${soon.length} 部`), soon.map(dayRow)]);
-  };
-  page("days", h("div.two", {}, card(l[1], "今天看", "昨天", "这一天没有更新"), card(l[0], "明天看", "今天", "今天还没有更新")),
-    l.length > 2 && h("section.panel.block", {}, h("header", {}, h("h2", {}, "前几天")), l.slice(2).map(d => h("div.past", {}, h("span.small.soft", {}, d.title),
-      h("div.row", {}, d.rows.map(r => h("a.chip", { href: "#/show/" + r.show, title: r.clock }, r.name, " ", h("b", { class: { ready: "good", error: "bad" }[r.state] || "warn" }, r.eps))))))), set);
+  const l = S.days || [];
+  page("days", h("div.narrow", {}, l.length ? l.map(d => h("section.panel.block", {}, h("header", {}, h("h2", {}, d.title), d.ago < 2 && h("span.small.good", {}, d.ago ? "昨天" : "今天")), d.rows.map(dayRow)))
+    : h("section.panel", {}, h("div.empty", {}, "还没有更新记录。每部番最近一次更新的日期和时间会列在这里。")), h("p.small.soft.daynote", {}, S.dayNote, "　", h("a", { href: "#/set/days" }, "调整"))));
 }
 
 // ---- 在追 ----
