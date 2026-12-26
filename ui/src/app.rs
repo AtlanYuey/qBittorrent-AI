@@ -97,7 +97,8 @@ pub struct Ai {
     pub all: bool, // 展开全部服务商
     pub trying: String,
     pub err: String,
-    pub edit: bool, // 已接入后又要更换
+    pub edit: bool, // 正在添加或更换
+    pub id: String, // 正在更换的是哪一个，空的是添加
 }
 
 #[derive(Default)]

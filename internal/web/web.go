@@ -31,7 +31,6 @@ import (
 	"github.com/AtlanYuey/qBittorrent-AI/internal/ass"
 	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
 	"github.com/AtlanYuey/qBittorrent-AI/internal/engine"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/llm"
 	"github.com/AtlanYuey/qBittorrent-AI/internal/netx"
 	"github.com/AtlanYuey/qBittorrent-AI/internal/qbit"
 	"github.com/AtlanYuey/qBittorrent-AI/internal/tg"
@@ -616,7 +615,7 @@ func (s *Server) state() any {
 		shows = append(shows, m)
 	}
 	ev := s.eng.Events(6)
-	return map[string]any{"shows": shows, "health": s.eng.Health(), "days": s.eng.Days(), "dayNote": dayNote(c), "tg": s.tg.Status(), "events": ev, "lan": s.LANURLs(), "lanOn": c.LAN,
+	return map[string]any{"shows": shows, "health": s.eng.Health(), "days": s.eng.Days(), "dayNote": dayNote(c), "ais": s.ais(), "tg": s.tg.Status(), "events": ev, "lan": s.LANURLs(), "lanOn": c.LAN,
 		"setup": map[string]bool{"root": c.Root != "", "password": c.PasswordHash != "", "tgKey": c.TG.APIID != 0 && c.TG.APIHash != "", "ai": s.eng.LLM().Enabled()},
 		"proxy": netx.ProxyLabel(), "version": s.Version, "host": hostname(), "web": c.Web}
 }
@@ -787,17 +786,13 @@ func dirs(_ http.ResponseWriter, r *http.Request) (any, error) {
 // public 返回设置，去掉所有机密，只说明有没有填过。
 func (s *Server) public(r *http.Request) any {
 	c := s.cfg.Get()
-	has := map[string]bool{"qbPass": c.QB.Pass != "", "qbKey": c.QB.Key != "", "tgHash": c.TG.APIHash != "", "llmKey": c.LLM.Key != "", "password": c.PasswordHash != ""}
-	c.QB.Pass, c.QB.Key, c.TG.APIHash, c.LLM.Key, c.PasswordHash = "", "", "", "", ""
+	has := map[string]bool{"qbPass": c.QB.Pass != "", "qbKey": c.QB.Key != "", "tgHash": c.TG.APIHash != "", "password": c.PasswordHash != ""}
+	c.QB.Pass, c.QB.Key, c.TG.APIHash, c.PasswordHash, c.AIs = "", "", "", "", nil // AI 见 state 里的 ais
 	m := map[string]any{"config": c, "has": has, "sites": s.sites(), "defaultLook": ass.DefaultLook(), "tg": s.tg.Status(), "lan": s.LANURLs(), "proxyNow": netx.ProxyLabel()}
 	if fontPath() != "" {
 		m["font"] = FontName
 	}
-	p, _ := llm.Find(c.LLM.Provider)
-	if c.LLM.Kind != "" && p.ID == "" {
-		p, _ = llm.ByBase(c.LLM.Kind, c.LLM.BaseURL)
-	}
-	m["aiProvider"], m["aiName"], m["atHost"] = p.ID, p.Name, s.atHost(r)
+	m["atHost"] = s.atHost(r)
 	if s.Autostart != nil {
 		m["autostart"] = s.Autostart(nil)
 	}
@@ -812,7 +807,7 @@ func merge(old config.Config, b []byte) (config.Config, error) {
 		Autostart *bool
 	}
 	in.Config = old
-	in.Config.QB.Pass, in.Config.QB.Key, in.Config.TG.APIHash, in.Config.LLM.Key = "", "", "", ""
+	in.Config.QB.Pass, in.Config.QB.Key, in.Config.TG.APIHash, in.Config.AIs = "", "", "", nil
 	if err := json.Unmarshal(b, &in); err != nil {
 		return old, bad("设置格式不对：%v", err)
 	}
@@ -832,7 +827,7 @@ func merge(old config.Config, b []byte) (config.Config, error) {
 	keep("qbPass", &c.QB.Pass, old.QB.Pass)
 	keep("qbKey", &c.QB.Key, old.QB.Key)
 	keep("tgHash", &c.TG.APIHash, old.TG.APIHash)
-	c.LLM = old.LLM // AI 只在 /api/ai 里改
+	c.AIs = old.AIs // AI 只在 /api/ai 里改
 	c.QB.URL = strings.TrimSpace(c.QB.URL)
 	c.Root = strings.TrimSpace(c.Root)
 	if c.Root != "" {
@@ -924,6 +919,8 @@ func (s *Server) test(w http.ResponseWriter, r *http.Request) (any, error) {
 		return map[string]string{"text": "连接成功，版本 " + v, "path": p}, nil
 	case "sites":
 		return s.testSites(ctx), nil
+	case "ai":
+		return s.testAIs(ctx), nil
 	}
 	return nil, apiError{404, "没有这个测试"}
 }

@@ -121,7 +121,7 @@ func TestFolders(t *testing.T) {
 	cfg, _ := config.Open(dir)
 	c := cfg.Get()
 	c.Root, c.QB.URL = root, "http://127.0.0.1:1"
-	c.LLM.Kind, c.LLM.BaseURL, c.LLM.Key, c.LLM.Model, c.LLM.Vision = "openai", ai.URL, "k", "m", true
+	c.AIs = []config.AI{{ID: "1", Kind: "openai", BaseURL: ai.URL, Key: "k", Model: "m", Vision: true}}
 	if err := cfg.Set(c); err != nil {
 		t.Fatal(err)
 	}

@@ -131,14 +131,8 @@ type Config struct {
 		APIHash Secret `json:"apiHash"`
 	} `json:"tg"`
 
-	LLM struct {
-		Provider string `json:"provider"` // 服务商编号，见 llm.Providers
-		Kind     string `json:"kind"`     // ""、claude、openai
-		BaseURL  string `json:"baseUrl"`
-		Key      Secret `json:"key"`
-		Model    string `json:"model"`
-		Vision   bool   `json:"vision"` // 这个模型能看图
-	} `json:"llm"`
+	AIs    []AI `json:"ais"`    // 接入的 AI，从上往下用
+	AIWait int  `json:"aiWait"` // 多少秒没反应就换下一个，看图时翻倍
 
 	Proxy struct {
 		Mode string `json:"mode"` // system、none、custom
@@ -149,6 +143,17 @@ type Config struct {
 		Telegram bool   `json:"telegram"`
 		Webhook  string `json:"webhook"`
 	} `json:"notify"`
+}
+
+// AI 是一个接入的模型。
+type AI struct {
+	ID       string `json:"id"`
+	Provider string `json:"provider"` // 服务商编号，见 llm.Providers
+	Kind     string `json:"kind"`     // claude、openai
+	BaseURL  string `json:"baseUrl"`
+	Key      Secret `json:"key"`
+	Model    string `json:"model"`
+	Vision   bool   `json:"vision"` // 这个模型能看图
 }
 
 // Default 返回默认设置。
@@ -167,6 +172,7 @@ func Default() Config {
 	c.Subtitle.Look = ass.DefaultLook()
 	c.Subtitle.Channels = []string{"anime_chinese_subtitles"}
 	c.Proxy.Mode = "system"
+	c.AIWait = 45
 	return c
 }
 
@@ -192,6 +198,9 @@ func (c *Config) Check() error {
 	}
 	if c.DayEnd < 24 || c.DayEnd > 30 {
 		return errors.New("一天最早算到 24 点，最晚算到 30 点")
+	}
+	if c.AIWait < 10 || c.AIWait > 600 {
+		return errors.New("AI 没反应的时间要在 10 到 600 秒之间")
 	}
 	names := map[string]bool{}
 	for _, s := range c.AllSites() {
@@ -251,6 +260,14 @@ func Open(dir string) (*Store, error) {
 			}
 		}
 	}
+	// 2.1 只能接入一个 AI。
+	if raw["ais"] == nil && raw["llm"] != nil {
+		var a AI
+		if err := json.Unmarshal(raw["llm"], &a); err == nil && a.Kind != "" && (a.Key != "" || a.BaseURL != "") {
+			a.ID = "1"
+			s.c.AIs = []AI{a}
+		}
+	}
 	return s, nil
 }
 
@@ -263,7 +280,7 @@ func (s *Store) Get() Config {
 
 func (c Config) copy() Config {
 	c.Order, c.Rippers, c.Groups, c.Block = slices.Clone(c.Order), slices.Clone(c.Rippers), slices.Clone(c.Groups), slices.Clone(c.Block)
-	c.RippersNew = slices.Clone(c.RippersNew)
+	c.RippersNew, c.AIs = slices.Clone(c.RippersNew), slices.Clone(c.AIs)
 	c.SitesOff, c.Feeds, c.Subtitle.Channels = slices.Clone(c.SitesOff), slices.Clone(c.Feeds), slices.Clone(c.Subtitle.Channels)
 	return c
 }

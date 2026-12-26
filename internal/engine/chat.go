@@ -346,6 +346,14 @@ var reTrack = regexp.MustCompile(`(我要|帮我|全部|全都|都|开始|给我
 
 func (c *Chat) answer(ctx context.Context, id int64, text string, images []string) error {
 	ai := c.e.LLM()
+	ai.Switch = func(from, to llm.Client, err error) {
+		c.edit(id, func(m *Msg) {
+			m.Text, m.Notes = "", append(m.Notes, from.Name+" "+err.Error()+"，换成 "+to.Name)
+			if m.State == ChatWrite {
+				m.State = ChatThink
+			}
+		})
+	}
 	if len(images) > 0 {
 		return c.look(ctx, id, ai, text, images)
 	}
@@ -371,7 +379,7 @@ func (c *Chat) answer(ctx context.Context, id int64, text string, images []strin
 		}
 		c.e.Log("warn", "", "AI 暂时不可用，按固定说法理解：%v", err)
 		c.edit(id, func(m *Msg) {
-			m.Text, m.Notes = "", append(m.Notes, "AI 暂时不可用（"+err.Error()+"），这次按固定说法理解")
+			m.Text, m.Notes = "", append(m.Notes, "这次按固定说法理解（"+err.Error()+"）")
 		})
 	}
 	return c.byRule(ctx, id, rule)
@@ -411,12 +419,13 @@ func (c *Chat) confirm(id int64, title string) {
 var wantProps = map[string]any{"title": llm.Str, "origin": llm.Str, "date": llm.Str, "season": llm.Str}
 
 // look 看图，把里面的番都找出来。图片内容不可信，所以这里只会去找番，不会执行其他操作。
-func (c *Chat) look(ctx context.Context, id int64, ai llm.Client, text string, images []string) error {
-	if !ai.Enabled() || !ai.Vision {
+func (c *Chat) look(ctx context.Context, id int64, ai llm.Group, text string, images []string) error {
+	has := ai.Enabled()
+	if ai = ai.See(); !ai.Enabled() {
 		c.edit(id, func(m *Msg) {
 			m.State, m.Tip = ChatDone, "vision"
-			if ai.Enabled() {
-				m.Text = "现在用的模型看不了图。可以换一个能看图的模型，或者用“范本”让你平时用的 AI 看图，再把它的回复粘贴到这里。"
+			if has {
+				m.Text = "接入的模型都看不了图。可以再加一个能看图的模型，或者用“范本”让你平时用的 AI 看图，再把它的回复粘贴到这里。"
 			} else {
 				m.Text = "还没有接入 AI，看不了图。可以先在设置里接入，或者用“范本”让你平时用的 AI 看图，再把它的回复粘贴到这里。"
 			}
@@ -499,7 +508,7 @@ func (c *Chat) typing(id int64) func(string) {
 }
 
 // talk 让 AI 回答，并执行它给出的操作。
-func (c *Chat) talk(ctx context.Context, id int64, ai llm.Client, text string) error {
+func (c *Chat) talk(ctx context.Context, id int64, ai llm.Group, text string) error {
 	var b strings.Builder
 	for _, sh := range c.e.Shows() {
 		b.WriteString("- " + strings.ReplaceAll(c.e.summary(sh), "\n", " ") + "\n")

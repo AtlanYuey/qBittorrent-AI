@@ -51,7 +51,7 @@ pub fn view(a: &mut App) -> El {
             SOURCE => source(a, &c),
             SUB => sub(a, &c),
             TG => tg(a, &c),
-            AI => col![head(&t, "AI", "看图认番、听懂随意的说法、在番名对不上时辨认、整理字幕来源。不接入也能正常追番。"), super::ai::view(a)].gap(14.),
+            AI => col![head(&t, "AI", "看图认番、听懂随意的说法、在番名对不上时辨认、整理字幕来源。可以接入好几个：从上往下用，前一个没反应或出错，就自动换下一个，过几分钟再回头试它。不接入也能正常追番。"), super::ai::view(a)].gap(14.),
             DEVICE => device(a, &c),
             NET => net(a, &c),
             NOTE => note(a, &c),
@@ -81,7 +81,7 @@ fn field_of(a: &mut App, key: &str, w: f32) -> El {
     let e = input(&t, key).w(w);
     if key.starts_with("sec:") { e.pass() } else { e }
 }
-fn num(a: &mut App, path: &str, title: &str, note: &str, unit: &str) -> El {
+pub(super) fn num(a: &mut App, path: &str, title: &str, note: &str, unit: &str) -> El {
     let t = a.ui.theme;
     let f = field_of(a, &format!("num:{path}"), 84.);
     line(&t, title, note, row![f, (!unit.is_empty()).then(|| text(unit).color(t.soft).lines(1))].gap(8.))
@@ -104,7 +104,7 @@ fn many(a: &mut App, path: &str, title: &str, note: &str, hint: &str) -> El {
     col![text(title), dim(&t, note), field(key).multi(8).hint(hint).pads(7., 10.).r(8.).bg(t.field).line(t.line).min_h(54.).shift(4.)].gap(1.).trbl(10., 14., 16., 14.)
 }
 /// 测试按钮和结果。
-fn test(a: &mut App, key: &'static str, label: &str, path: &'static str, show: fn(&Value) -> String) -> El {
+pub(super) fn test(a: &mut App, key: &'static str, label: &str, path: &'static str, show: fn(&Value) -> Result<String, String>) -> El {
     let t = a.ui.theme;
     let busy = a.is_busy(key);
     let b = wait(btn(&t, label), busy, &t);
@@ -112,7 +112,7 @@ fn test(a: &mut App, key: &'static str, label: &str, path: &'static str, show: f
         a.blur();
         a.notes.remove(key);
         a.call(key, path, Some(json!({})), move |a, r| {
-            a.notes.insert(key.into(), r.map(|v| show(&v)));
+            a.notes.insert(key.into(), r.and_then(|v| show(&v)));
             if key == "sites" {
                 a.load_config(); // 刷新每个站的近况
             }
@@ -235,7 +235,7 @@ pub fn qb_group(a: &mut App, c: &Value) -> El {
     let u = string(a, "qb.url", "地址", "", "http://127.0.0.1:8080");
     let n = string(a, "qb.user", "用户名", "", "admin");
     let p = secret(a, c, "qb.pass", "qbPass", "密码", "");
-    let x = test(a, "qb", "测试连接", "/api/test/qb", |v| v.s("text").into());
+    let x = test(a, "qb", "测试连接", "/api/test/qb", |v| Ok(v.s("text").into()));
     group(&t, vec![u, n, p, x])
 }
 
@@ -379,7 +379,7 @@ fn source(a: &mut App, c: &Value) -> El {
         let l = v.l("list");
         let bad: Vec<&str> = l.iter().filter(|x| x.b("bad")).map(|x| x.s("name")).collect();
         let n = l.iter().filter(|x| x.b("on")).count();
-        if bad.is_empty() { format!("{n} 个站都正常") } else { format!("{} 个站正常，读不到：{}", n - bad.len(), bad.join("、")) }
+        Ok(if bad.is_empty() { format!("{n} 个站都正常") } else { format!("{} 个站正常，读不到：{}", n - bad.len(), bad.join("、")) })
     }));
     col![
         head(&t, "来源顺序", "从上往下选。同一级里再比字幕、画质、完整度和更新速度，条件一样时先发布的优先。选定后长期使用。"), group(&t, order),

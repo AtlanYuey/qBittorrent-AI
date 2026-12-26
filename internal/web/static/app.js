@@ -418,7 +418,7 @@ function drawSettings() {
   };
   settings.tick = drawTG; drawTG();
 
-  const aiBox = h("div"); aiPanel(aiBox);
+  const aiBox = h("div"); aiPanel(aiBox, null, mark);
   const siteOut = h("div.small.soft"), qbOut = out.cloneNode();
   const rootInput = text("root", { placeholder: "例如 D:\\追番" });
   const oldPw = h("input", { type: "password", placeholder: "现在的密码", autocomplete: "current-password" }), newPw = h("input", { type: "password", placeholder: "至少 6 位", autocomplete: "new-password", id: "newpw" });
@@ -487,12 +487,24 @@ function drawSettings() {
     } catch (e) { toast(e.message); saveBtn.disabled = false; }
   }
 }
-// 选 AI：填密钥 → 认出是哪家 → 点一个模型。
-async function aiPanel(box) {
+// 接入的 AI 按顺序列出；edit 是正在更换的那一个，{} 表示添加。
+async function aiPanel(box, edit, mark) {
+  S = await api("state");
+  const l = S.ais || [], again = e => aiPanel(box, e, mark), intro = h("p.small.soft", {}, "AI 用来看图认番、听懂随意的说法、整理字幕来源。可以接入好几个：从上往下用，前一个没反应或出错，就自动换下一个，过几分钟再回头试它。");
+  if (l.length && !edit) {
+    const move = (i, j) => act(async () => { const v = l.map(x => x.id); [v[i], v[j]] = [v[j], v[i]]; await api("ai/order", { IDs: v }); again(); });
+    const wait = h("input.num", { type: "number", min: 10, max: 600, value: C.config.aiWait, "aria-label": "多少秒没反应就换下一个", onchange: () => { C.config.aiWait = +wait.value; mark(); } }), out = h("span.small.soft");
+    const row = (x, i) => h("li", {}, h("span.rank.num", {}, i + 1), h("div.grow", {}, h("div.row", {}, h("strong", {}, x.name), h("span.tag", {}, x.vision ? "能看图" : "看不了图"), l.length > 1 && x.now && h("span.tag.src", {}, "正在用")), h("div.small.soft", {}, x.model), x.text && h("div.small", { class: x.bad ? "warn" : "soft" }, x.text)),
+      l.length > 1 && h("button.btn", { type: "button", disabled: i === 0, "aria-label": x.name + " 上移", onclick: () => move(i, i - 1) }, "↑"), l.length > 1 && h("button.btn", { type: "button", disabled: i === l.length - 1, "aria-label": x.name + " 下移", onclick: () => move(i, i + 1) }, "↓"),
+      h("button.btn", { type: "button", onclick: () => again(x) }, "更换"), h("button.btn", { type: "button", "aria-label": "删除 " + x.name, onclick: () => confirm(`删除 ${x.name} 的 ${x.model}？会一并删除为它保存的密钥。`) && act(async () => { await api("ai/remove", { ID: x.id }); again(); }, "已删除") }, "×"));
+    return box.replaceChildren(intro, h("ol.order.ais", {}, l.map(row)), h("div.row", {}, h("button.btn", { type: "button", onclick: () => again({}) }, "再加一个 AI"),
+      h("button.btn", { type: "button", onclick: async () => { out.textContent = "正在测试…"; try { const r = await api("test/ai", {}); await again(); toast(r.bad.length ? r.bad.join("；") : "都能用"); } catch (e) { out.textContent = e.message; } } }, "全部测一遍"), out),
+      l.length > 1 && h("div.field", {}, h("label.k", {}, "多久没反应就换下一个"), h("div.row", {}, wait, h("span.small.soft", {}, "秒，看图时等两倍的时间"))));
+  }
   const all = await api("ai/providers"), key = h("input", { type: "password", autocomplete: "off", placeholder: "粘贴 API 密钥", "aria-label": "API 密钥" }), base = h("input", { type: "text", placeholder: "https://…/v1", "aria-label": "接口地址" }), models = h("div"), hint = h("div.small.soft");
   const sel = h("select", { "aria-label": "服务商", onchange: () => pickP(sel.value) }, h("option", { value: "" }, "选择服务商"), [...all].sort((a, b) => b.top - a.top).map(p => h("option", { value: p.id }, p.name)), h("option", { value: "custom" }, "自定义接口"));
   const baseRow = h("div.field", { hidden: true }, h("label.k", {}, "接口地址"), base);
-  const pickP = id => { sel.value = id; baseRow.hidden = id !== "custom"; models.replaceChildren(); };
+  const pickP = id => { sel.value = id; baseRow.hidden = id !== "custom"; models.replaceChildren(); key.placeholder = l.some(x => x.provider === id) ? "已保存密钥，要换才填" : "粘贴 API 密钥"; };
   key.oninput = async () => {
     if (key.value.trim().length < 12) return;
     const r = await api("ai/detect", { Key: key.value.trim() }).catch(() => null);
@@ -500,22 +512,21 @@ async function aiPanel(box) {
     if (r.sure) { pickP(r.providers[0].id); hint.textContent = "看起来是 " + r.providers[0].name + " 的密钥"; load(); }
     else hint.replaceChildren(r.providers.length ? "好几家的密钥都长这样，点一下是哪家：" : "认不出是哪家的，请在下面选服务商", ...r.providers.map(p => h("button.btn.slim", { type: "button", onclick: () => { pickP(p.id); load(); } }, p.name)));
   };
-  const args = () => ({ Provider: sel.value, Key: key.value.trim(), Base: sel.value === "custom" ? base.value.trim() : "" });
+  const args = () => ({ ID: edit?.id || "", Provider: sel.value, Key: key.value.trim(), Base: sel.value === "custom" ? base.value.trim() : "" });
   async function load() {
     models.textContent = "正在读取模型列表…";
     try {
-      const { models: l } = await api("ai/models", args());
-      models.replaceChildren(h("p.small.soft", {}, `共 ${l.length} 个模型，点一个就开始用`), h("div.list", {}, l.map(m => h("button", { type: "button", onclick: async () => {
+      const { models: ms } = await api("ai/models", args());
+      models.replaceChildren(h("p.small.soft", {}, `共 ${ms.length} 个模型，点一个就开始用`), h("div.list", {}, ms.map(m => h("button", { type: "button", onclick: async () => {
         toast("正在测试 " + m.name);
-        await act(() => api("ai/use", { ...args(), Model: m.id, Vision: m.vision }).then(async () => { C.aiName = sel.selectedOptions[0].textContent; const c = await api("config"); C.config.llm = c.config.llm; aiPanel(box); }), "AI 已接入");
+        await act(async () => { await api("ai/use", { ...args(), Model: m.id, Vision: m.vision }); again(); }, "AI 已接入");
       } }, m.name || m.id, m.best && h("span.tag.src", {}, "推荐"), m.vision && h("span.tag", {}, "能看图")))));
     } catch (e) { models.textContent = e.message; }
   }
-  const c = C.config.llm;
-  box.replaceChildren(h("p.small.soft", {}, "AI 用来看图认番、听懂随意的说法、整理字幕来源。填好密钥会自动认出是哪家，再从列表里点一个模型。"),
-    ...(c.model ? [h("div.field", {}, h("span", {}, "正在使用"), h("div.row", {}, h("strong", {}, [C.aiName, c.model].filter(Boolean).join(" · ")), h("button.btn.slim", { type: "button", onclick: () => act(async () => { await api("ai/off", {}); C.config.llm = (await api("config")).config.llm; aiPanel(box); }, "已停用 AI") }, "停用")))] : []),
+  box.replaceChildren(intro, l.length ? h("div.row", {}, h("strong.grow", {}, edit.id ? `更换 ${edit.name} 的 ${edit.model}` : "再加一个 AI"), h("button.btn.slim", { type: "button", onclick: () => again() }, "取消")) : "",
     h("div.field", {}, h("label.k", {}, "API 密钥"), h("div", {}, key, hint)), h("div.field", {}, h("label.k", {}, "服务商"), sel), baseRow,
     h("div.row", {}, h("button.btn", { type: "button", onclick: () => sel.value ? load() : toast("请先选择服务商") }, "列出全部模型")), models);
+  if (edit?.id) { base.value = edit.base; pickP(edit.provider); load(); }
 }
 addEventListener("beforeunload", e => { if (dirty) e.preventDefault(); });
 

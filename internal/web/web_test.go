@@ -4,11 +4,13 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -124,7 +126,7 @@ func TestConfigSecrets(t *testing.T) {
 	s, do := setup(t)
 	root := t.TempDir()
 	body, _ := json.Marshal(map[string]any{"config": map[string]any{"root": root, "qb": map[string]string{"url": "http://127.0.0.1:1", "user": "admin", "pass": "QBSECRET"},
-		"llm": map[string]string{"kind": "openai", "baseUrl": "https://api.example.com/v1", "key": "LLMSECRET", "model": "m"}, "tg": map[string]any{"apiId": 0, "apiHash": "TGSECRET"}}})
+		"ais": []any{map[string]string{"id": "1", "kind": "openai", "baseUrl": "https://api.example.com/v1", "key": "LLMSECRET", "model": "m"}}, "tg": map[string]any{"apiId": 0, "apiHash": "TGSECRET"}}})
 	if r := do(call{method: "POST", path: "/api/config", body: string(body), from: local, host: lhost}); r.StatusCode != 200 {
 		t.Fatal(r.Status)
 	}
@@ -144,7 +146,7 @@ func TestConfigSecrets(t *testing.T) {
 	if c := s.cfg.Get(); c.QB.Pass != "QBSECRET" || c.QB.URL != "http://127.0.0.1:2" || c.Root != root {
 		t.Error("留空时应保留原密码和其他设置")
 	}
-	if s.cfg.Get().LLM.Key != "" {
+	if len(s.cfg.Get().AIs) > 0 {
 		t.Error("普通设置接口不应能改 AI 密钥和地址")
 	}
 	if r := do(call{method: "GET", path: "/api/image?u=http://127.0.0.1:1/x", from: local, host: lhost}); r.StatusCode != 400 {
@@ -370,12 +372,46 @@ func TestAISetup(t *testing.T) {
 	if r := post("/api/ai/use", map[string]any{"Provider": "custom", "Base": ai.URL + "/v1", "Key": "good", "Model": "chat-vl-max", "Vision": true}); r.StatusCode != 200 {
 		t.Fatal(body(t, r))
 	}
-	if c := s.cfg.Get().LLM; c.Key != "good" || !c.Vision || c.Provider != "custom" {
-		t.Error(c)
+	have := func(want ...string) {
+		t.Helper()
+		var got []string
+		for _, c := range s.cfg.Get().AIs {
+			got = append(got, c.Model)
+			if c.Key != "good" || c.Provider != "custom" || c.ID == "" {
+				t.Error(c)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("得到 %v，应为 %v", got, want)
+		}
 	}
-	// 不重填密钥也能换模型；换了地址或服务商就不能沿用旧密钥。
+	have("chat-vl-max")
+	first := s.cfg.Get().AIs[0].ID
+	// 不重填密钥也能再加一个模型、换模型；换了地址或服务商就不能沿用旧密钥。
 	if r := post("/api/ai/use", map[string]any{"Provider": "custom", "Base": ai.URL + "/v1", "Model": "chat-mini"}); r.StatusCode != 200 {
 		t.Error(body(t, r))
+	}
+	have("chat-vl-max", "chat-mini")
+	if r := post("/api/ai/use", map[string]any{"Provider": "custom", "Base": ai.URL + "/v1", "Model": "chat-mini"}); r.StatusCode != 400 {
+		t.Error("同一个模型不应加两次")
+	}
+	if r := post("/api/ai/use", map[string]any{"ID": first, "Provider": "custom", "Base": ai.URL + "/v1", "Model": "chat-pro"}); r.StatusCode != 200 {
+		t.Error(body(t, r))
+	}
+	have("chat-pro", "chat-mini")
+	post("/api/ai/order", map[string]any{"IDs": []string{s.cfg.Get().AIs[1].ID, first}})
+	have("chat-mini", "chat-pro")
+	// 普通设置接口存别的东西时，不影响 AI。
+	post("/api/config", map[string]any{"config": map[string]any{"aiWait": 30, "ais": []any{map[string]any{"id": first, "key": "x"}}}})
+	have("chat-mini", "chat-pro")
+	for _, p := range []string{"/api/state", "/api/config"} {
+		b, _ := io.ReadAll(do(call{method: "GET", path: p, from: local, host: lhost}).Body)
+		if strings.Contains(string(b), `"good"`) || strings.Contains(string(b), "chat-pro") != (p == "/api/state") {
+			t.Error(p, string(b))
+		}
+	}
+	if m := body(t, post("/api/test/ai", map[string]any{})); m["count"] != 2.0 || len(m["bad"].([]any)) != 0 {
+		t.Error(m)
 	}
 	keys = nil
 	post("/api/ai/models", map[string]any{"Provider": "custom", "Base": ai.URL + "/v2"})
@@ -385,6 +421,8 @@ func TestAISetup(t *testing.T) {
 	if r := post("/api/ai/models", map[string]any{"Provider": "deepseek"}); r.StatusCode != 400 {
 		t.Error("换服务商后应要求重新填密钥：", r.StatusCode)
 	}
+	post("/api/ai/remove", map[string]any{"ID": first})
+	have("chat-mini")
 	d := body(t, post("/api/ai/detect", map[string]any{"Key": "sk-ant-api03-xxxx"}))
 	if d["sure"] != true || d["providers"].([]any)[0].(map[string]any)["id"] != "anthropic" {
 		t.Error(d)

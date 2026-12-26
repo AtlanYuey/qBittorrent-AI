@@ -104,9 +104,16 @@ Run-UI 'upgrade' @('wait 欢迎使用', 'sleep 600', 'shot u0', 'click 主端', 
   'wait 接入 AI', 'click 从 280', 'wait 常用', 'sleep 500', 'shot u3', 'click 自定义接口', 'wait 读取模型', 'focus ai:key', 'type test-key-0123456789', 'focus ai:base', 'type http://127.0.0.1:18999/v1', 'click 读取模型', 'wait 能看图', 'click demo-vl-max', 'wait AI 已接入', 'wait 继续', 'click 继续',
   'wait 在另一台电脑', 'sleep 500', 'shot u4', 'click 开始使用', 'wait 想追什么', 'sleep 500', 'shot u5')
 New-Item -ItemType Directory -Force "$root\2024-01\地下城吃货" | Out-Null
+# 再加一个不会回应的 AI 排在最前面，看图时应自动换到后面那个。
+$base = 'http://127.0.0.1:18999/v1'
+Api ai/use @{ Provider = 'custom'; Base = $base; Model = 'demo-vl-silent'; Vision = $true } | Out-Null
+Api ai/order @{ IDs = @((Api state).ais[1].id) } | Out-Null
+Api config @{ config = @{ aiWait = 10 } } | Out-Null
 Run-UI 'chat' @('wait 想追什么', "image $here\..\tools\fakeai\season.png", 'sleep 400', 'key Enter', 'wait 文件夹： 60', 'sleep 2500', 'shot v0', 'click 更新表', 'wait 换日', 'sleep 800', 'shot v5', 'click 在追', 'sleep 1500', 'shot v1', 'click FX', 'sleep 1500', 'shot v2',
-  'click 设置', 'sleep 500', 'click 字幕', 'wait 字号', 'sleep 900', 'shot v3', 'click 来源', 'wait 黒ネズミたち', 'sleep 600', 'shot v6', 'scroll 1100', 'sleep 600', 'shot v7', 'click 设备与访问', 'sleep 900', 'shot v4', 'mem')
+  'click 设置', 'sleep 500', 'click 字幕', 'wait 字号', 'sleep 900', 'shot v3', 'click 来源', 'wait 黒ネズミたち', 'sleep 600', 'shot v6', 'scroll 1100', 'sleep 600', 'shot v7', 'click AI', 'wait 全部测一遍', 'sleep 600', 'shot v8', 'click 设备与访问', 'sleep 900', 'shot v4', 'mem')
 Check '译名不同的文件夹已改名' ((Test-Path "$root\2024-01\迷宫饭") -and -not (Test-Path "$root\2024-01\地下城吃货"))
+$ais = (Api state).ais
+Check '没反应的 AI 已换到下一个' ($ais.Count -eq 2 -and $ais[0].model -eq 'demo-vl-silent' -and $ais[0].bad -and $ais[1].now) "$($ais[0].text)"
 Check '没有的文件夹已建立' (Test-Path "$root\2022-07\莉可丽丝") ((Get-ChildItem $root -Directory -Recurse -Depth 1).Name -join '、')
 $bad = @((Api sites) | Where-Object bad)
 Write-Host "::notice title=资源站::共 $(@(Api sites).Count) 个，读不到 $($bad.Count) 个 $($bad.name -join '、')"
@@ -176,6 +183,7 @@ Start-Process "$dir\ay-core.exe" -ArgumentList '--tray'
 $v = Until 25 { (Api session).version }
 Check '装好 2.0' ($v -eq '2.0.0') $v
 Api config @{ config = @{ root = $root; order = @('CR', 'B-Global', '字幕组', 'Baha'); sites = @('AnimeGarden', 'Nyaa'); groups = @('喵萌奶茶屋', 'LoliHouse'); waitHours = 4 } } | Out-Null
+Api ai/use @{ Provider = 'custom'; Base = 'http://127.0.0.1:18999/v1'; Key = 'test-key-0123456789'; Model = 'demo-chat-pro' } | Out-Null
 $name20 = $null
 foreach ($i in 1..3) { try { $name20 = (Api add @{ ID = 622288; Typed = 'FX 战士久留美' }).name; break } catch { Write-Host $_; Start-Sleep 3 } }
 Start-Sleep 2
@@ -186,6 +194,8 @@ $cf = (Api config).config
 Check '2.0 的设置还在' ($cf.root -eq $root -and $cf.waitHours -eq 4 -and ($cf.order -join ',') -eq 'CR,B-Global,字幕组,Baha' -and ($cf.groups -join ',') -eq '喵萌奶茶屋,LoliHouse') "$($cf.order -join ',')"
 Check '关掉的资源站仍然关着，新的站已打开' ((@($cf.sitesOff) | Sort-Object) -join ',' -eq ((@('AniBT', '蜜柑计划') | Sort-Object) -join ',') -and @((Api sites) | Where-Object on).Count -eq 9) ($cf.sitesOff -join ',')
 Check '2.0 在追的番还在' ($name20 -and (Api state).shows.name -contains $name20) $name20
+$t = Api test/ai @{}
+Check '2.0 接入的 AI 还能用' ((Api state).ais.model -eq 'demo-chat-pro' -and $t.count -eq 1 -and @($t.bad).Count -eq 0) "$((Api state).ais.model) $($t.bad)"
 Get-Content "$data\ay-anime.log" -Encoding utf8 | Select-Object -Last 10 | Write-Host
 Stop-Process $fake -Force
 if ($failed) { exit 1 }

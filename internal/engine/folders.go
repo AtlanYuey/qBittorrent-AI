@@ -226,7 +226,7 @@ func (e *Engine) pair(ctx context.Context, list []*spot, free []string) map[*spo
 				Sure   bool `json:"sure"`
 			} `json:"pairs"`
 		}
-		one, cancel := context.WithTimeout(ctx, 90*time.Second)
+		one, cancel := context.WithTimeout(ctx, 4*time.Minute)
 		defer cancel()
 		err := ai.JSON(one, `shows 是一批同一季度的动画，每部列出了已知的几种名字；folders 是用户自己建的文件夹名。同一部动画的中文译名常有好几种（大陆、台湾、香港、民间译法），也可能只写了简称、日文或罗马音。
 找出哪个文件夹就是哪部动画，写进 pairs：show 和 folder 填各自的 id，sure 表示是否确定。

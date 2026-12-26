@@ -20,7 +20,7 @@ import (
 	"golang.org/x/net/proxy"
 )
 
-const UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AY-Anime/2.1"
+const UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AY-Anime/2.2"
 
 var (
 	current  atomic.Pointer[url.URL]
@@ -173,15 +173,18 @@ type StatusError struct {
 }
 
 func statusError(r *http.Response) *StatusError {
-	e := &StatusError{Host: r.Request.URL.Host, Code: r.StatusCode}
-	if v := strings.TrimSpace(r.Header.Get("Retry-After")); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			e.After = time.Duration(n) * time.Second
-		} else if t, err := http.ParseTime(v); err == nil {
-			e.After = max(0, time.Until(t))
-		}
+	return &StatusError{Host: r.Request.URL.Host, Code: r.StatusCode, After: RetryAfter(r.Header)}
+}
+
+// RetryAfter 返回对方要求多久以后再来，没说时为 0。
+func RetryAfter(h http.Header) time.Duration {
+	v := strings.TrimSpace(h.Get("Retry-After"))
+	if n, err := strconv.Atoi(v); err == nil && n > 0 {
+		return time.Duration(n) * time.Second
+	} else if t, err := http.ParseTime(v); err == nil {
+		return max(0, time.Until(t))
 	}
-	return e
+	return 0
 }
 
 // Open 请求一次，不重试，返回可以边下边读的内容。

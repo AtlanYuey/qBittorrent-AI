@@ -56,6 +56,7 @@ type Engine struct {
 	StartQB func() bool
 	// Fetch 查询资源站，测试时可替换。
 	Hub    *source.Hub
+	AI     *llm.Health // 每个 AI 的近况
 	Fetch  func(context.Context, source.Query, []source.Site) ([]source.Item, map[string]error)
 	Latest func(context.Context, []source.Site) []source.Item
 
@@ -85,9 +86,13 @@ func New(dir string, cfg *config.Store, t Telegram) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &Engine{cfg: cfg, db: db, tg: t, Hub: source.NewHub(), live: map[string]qbit.Torrent{}, siteErr: map[string]string{}, force: map[string]bool{}, placed: map[int]string{}, wakeFeed: make(chan struct{}, 1),
+	e := &Engine{cfg: cfg, db: db, tg: t, Hub: source.NewHub(), AI: &llm.Health{}, live: map[string]qbit.Torrent{}, siteErr: map[string]string{}, force: map[string]bool{}, placed: map[int]string{}, wakeFeed: make(chan struct{}, 1),
 		locks: map[string]*sync.Mutex{}, wake: make(chan struct{}, 1), wakeSub: make(chan struct{}, 1), now: time.Now, watchers: map[chan struct{}]bool{}}
 	e.Fetch, e.Latest = e.Hub.Find, e.Hub.Latest
+	e.AI.Changed = e.changed
+	e.AI.Broken = func(name, why string) {
+		e.Log("warn", "", "%s：%s。请到“设置 → AI”里处理，这段时间先用后面的 AI", name, why)
+	}
 	e.Chat = openChat(dir, e)
 	return e, nil
 }
@@ -853,8 +858,21 @@ func (e *Engine) Remove(ctx context.Context, id string, files bool) error {
 	return nil
 }
 
-// LLM 返回按当前设置建立的模型客户端。
-func (e *Engine) LLM() llm.Client {
-	c := e.cfg.Get().LLM
-	return llm.Client{Kind: c.Kind, BaseURL: c.BaseURL, Key: string(c.Key), Model: c.Model, Vision: c.Vision}
+// LLM 返回按当前设置排好的 AI，前一个没反应会自动换下一个。
+func (e *Engine) LLM() llm.Group {
+	c := e.cfg.Get()
+	g := llm.Group{Health: e.AI, Wait: time.Duration(c.AIWait) * time.Second}
+	same := map[string]int{}
+	for _, a := range c.AIs {
+		_, n := llm.Label(a.Provider, a.Kind, a.BaseURL)
+		same[n]++
+	}
+	for _, a := range c.AIs {
+		_, n := llm.Label(a.Provider, a.Kind, a.BaseURL)
+		if same[n] > 1 { // 同一家接了好几个模型
+			n += " " + a.Model
+		}
+		g.List = append(g.List, llm.Client{ID: a.ID, Name: n, Kind: a.Kind, BaseURL: a.BaseURL, Key: string(a.Key), Model: a.Model, Vision: a.Vision})
+	}
+	return g
 }

@@ -102,13 +102,22 @@ func handler(delay time.Duration) http.Handler {
 		}
 		if strings.HasSuffix(r.URL.Path, "/models") {
 			var l []obj
-			for _, s := range []string{"demo-vl-max", "demo-chat-pro", "demo-chat-mini", "demo-reasoner", "demo-vl-lite", "demo-coder", "demo-long", "demo-flash", "demo-turbo", "text-embedding-1"} {
+			for _, s := range []string{"demo-vl-max", "demo-chat-pro", "demo-chat-mini", "demo-reasoner", "demo-vl-lite", "demo-coder", "demo-long", "demo-flash", "demo-turbo", "demo-vl-silent", "demo-busy", "text-embedding-1"} {
 				l = append(l, obj{"id": s})
 			}
 			_ = json.NewEncoder(w).Encode(obj{"data": l})
 			return
 		}
 		b, _ := io.ReadAll(r.Body)
+		if s := string(b); !strings.Contains(s, "连接测试") { // 这两个能接入，真用时就出毛病，用来看会不会换下一个
+			if strings.Contains(s, `"model":"demo-vl-silent"`) {
+				<-r.Context().Done()
+				return
+			} else if strings.Contains(s, `"model":"demo-busy"`) {
+				http.Error(w, `{"error":{"message":"quota exceeded"}}`, 429)
+				return
+			}
+		}
 		out, _ := json.Marshal(answer(string(b)))
 		if !strings.Contains(string(b), `"stream":true`) {
 			_ = json.NewEncoder(w).Encode(obj{"choices": []obj{{"message": obj{"content": string(out)}, "finish_reason": "stop"}}})

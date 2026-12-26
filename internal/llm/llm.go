@@ -23,8 +23,10 @@ import (
 
 // Client 是一个已配置的模型。
 type Client struct {
+	ID, Name                  string // 在设置里的编号和显示的名字
 	Kind, BaseURL, Key, Model string
 	Vision                    bool // 能不能看图
+	quick                     bool // 后面还有别的可换，出错时不在原地重试
 }
 
 // Turn 是对话里的一句。Images 是 JPEG 数据。
@@ -33,9 +35,6 @@ type Turn struct {
 	Text   string
 	Images [][]byte
 }
-
-// Enabled 表示已配置。
-func (c Client) Enabled() bool { return c.Kind != "" && (c.Key != "" || c.BaseURL != "") }
 
 // JSON 让模型按 schema 返回 JSON，并解析到 out。
 func (c Client) JSON(ctx context.Context, system, user string, schema map[string]any, out any) error {
@@ -75,7 +74,10 @@ func (c Client) Talk(ctx context.Context, system string, turns []Turn, schema ma
 }
 
 func (c Client) sdk() anthropic.Client {
-	opts := []option.RequestOption{option.WithAPIKey(c.Key), option.WithHTTPClient(netx.Slow)}
+	opts := []option.RequestOption{option.WithAPIKey(c.Key), option.WithHTTPClient(slow)}
+	if c.quick {
+		opts = append(opts, option.WithMaxRetries(0))
+	}
 	if c.BaseURL != "" {
 		opts = append(opts, option.WithBaseURL(strings.TrimSuffix(strings.TrimRight(c.BaseURL, "/"), "/v1")))
 	}
@@ -85,26 +87,37 @@ func (c Client) sdk() anthropic.Client {
 func claudeErr(err error, model string) error {
 	var e *anthropic.Error
 	if errors.As(err, &e) {
-		return statusErr(e.StatusCode, model, "")
+		var h http.Header
+		if e.Response != nil {
+			h = e.Response.Header
+		}
+		return statusErr(e.StatusCode, model, e.Message, h)
 	}
-	return netx.Friendly("AI 服务", err)
+	return down("AI 服务", err)
 }
 
-func statusErr(code int, model, detail string) error {
+// down 表示网络不通或连接断了。
+func down(host string, err error) error {
+	return &Error{Kind: Down, Msg: netx.Friendly(host, err).Error()}
+}
+
+var reKey = regexp.MustCompile(`(?i)api.?key`)
+
+func statusErr(code int, model, detail string, h http.Header) error {
 	low := strings.ToLower(detail)
 	switch {
-	case code == 401 || code == 403:
-		return errors.New("AI 密钥无效，或者没有这个模型的权限")
+	case code == 401 || code == 403 || code == 400 && reKey.MatchString(detail):
+		return &Error{Kind: Fix, Msg: "密钥无效，或者没有这个模型的权限"}
 	case code == 402 || strings.Contains(low, "insufficient") || strings.Contains(low, "balance"):
-		return errors.New("AI 账户余额不足")
+		return &Error{Kind: Fix, Msg: "账户余额不足"}
 	case code == 404 && model != "":
-		return fmt.Errorf("找不到模型 %s，请在设置里换一个", model)
+		return &Error{Kind: Fix, Msg: "找不到模型 " + model + "，请换一个"}
 	case code == 413:
 		return errors.New("图片太大，AI 服务不接收")
 	case code == 429:
-		return errors.New("AI 请求太频繁或额度用完了，请稍后再试")
-	case code >= 500:
-		return fmt.Errorf("AI 服务暂时出错（HTTP %d），请稍后再试", code)
+		return &Error{Kind: Down, Msg: "请求太频繁或额度用完了", Wait: netx.RetryAfter(h)}
+	case code == 408 || code >= 500:
+		return &Error{Kind: Down, Msg: fmt.Sprintf("服务暂时出错（HTTP %d）", code), Wait: netx.RetryAfter(h)}
 	}
 	if detail = strings.TrimSpace(detail); detail != "" {
 		if r := []rune(detail); len(r) > 160 {
@@ -238,17 +251,17 @@ func (c Client) stream(ctx context.Context, u string, body map[string]any, onTex
 	}
 	c.auth(req)
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := netx.Slow.Do(req)
+	resp, err := slow.Do(req)
 	if err != nil {
 		if ctx.Err() == context.Canceled {
 			return "", 0, ctx.Err()
 		}
-		return "", 0, netx.Friendly(req.URL.Host, err)
+		return "", 0, down(req.URL.Host, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
 		d, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-		return "", resp.StatusCode, statusErr(resp.StatusCode, c.Model, errText(d))
+		return "", resp.StatusCode, statusErr(resp.StatusCode, c.Model, errText(d), resp.Header)
 	}
 	type chunk struct {
 		Choices []struct {
@@ -267,7 +280,7 @@ func (c Client) stream(ctx context.Context, u string, body map[string]any, onTex
 			return nil
 		}
 		if len(x.Error) > 0 && string(x.Error) != "null" {
-			return errors.New("AI 返回错误：" + errText(raw))
+			return &Error{Kind: Down, Msg: "服务返回错误：" + errText(raw)}
 		}
 		for _, ch := range x.Choices {
 			if ch.FinishReason != "" {
@@ -283,7 +296,7 @@ func (c Client) stream(ctx context.Context, u string, body map[string]any, onTex
 	if strings.Contains(resp.Header.Get("Content-Type"), "json") { // 不支持逐字返回的服务
 		d, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 		if err != nil {
-			return "", 0, netx.Friendly(req.URL.Host, err)
+			return "", 0, down(req.URL.Host, err)
 		}
 		if err := take(d); err != nil {
 			return "", 0, err
@@ -307,7 +320,7 @@ func (c Client) stream(ctx context.Context, u string, body map[string]any, onTex
 			if ctx.Err() == context.Canceled {
 				return "", 0, ctx.Err()
 			}
-			return "", 0, netx.Friendly(req.URL.Host, err)
+			return "", 0, down(req.URL.Host, err)
 		}
 	}
 	text := strings.TrimSpace(reThink.ReplaceAllString(all.String(), ""))
@@ -395,21 +408,21 @@ func Array(item any) map[string]any { return map[string]any{"type": "array", "it
 var Str = map[string]any{"type": "string"}
 
 // Names 让模型给出一部番可能的其他写法，用于搜不到时再试。
-func (c Client) Names(ctx context.Context, name string) ([]string, error) {
+func (g Group) Names(ctx context.Context, name string) ([]string, error) {
 	var r struct {
 		Names []string `json:"names"`
 	}
-	err := c.JSON(ctx, "用户给出一部动画的名字，可能是俗称、错字或简称。列出最多 5 个它的正式名称写法（简体中文、日文原名、罗马音），最可能的放前面。不认识就返回空数组。",
+	err := g.JSON(ctx, "用户给出一部动画的名字，可能是俗称、错字或简称。列出最多 5 个它的正式名称写法（简体中文、日文原名、罗马音），最可能的放前面。不认识就返回空数组。",
 		name, Object(map[string]any{"names": Array(Str)}), &r)
 	return r.Names, err
 }
 
 // SameShow 从候选标题里挑出和 names 是同一部番的那个，没有则返回空。
-func (c Client) SameShow(ctx context.Context, names, titles []string) (string, error) {
+func (g Group) SameShow(ctx context.Context, names, titles []string) (string, error) {
 	var r struct {
 		Title string `json:"title"`
 	}
-	err := c.JSON(ctx, "同一部动画在不同平台的中文译名可能不同。从候选标题里找出与给定动画是同一部、同一季的一个，原样返回；没有把握就返回空字符串。",
+	err := g.JSON(ctx, "同一部动画在不同平台的中文译名可能不同。从候选标题里找出与给定动画是同一部、同一季的一个，原样返回；没有把握就返回空字符串。",
 		"动画："+strings.Join(names, " / ")+"\n候选：\n"+strings.Join(titles, "\n"), Object(map[string]any{"title": Str}), &r)
 	for _, t := range titles {
 		if t == r.Title {

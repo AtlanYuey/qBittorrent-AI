@@ -58,17 +58,22 @@ fn choose(a: &mut App, p: Value) {
         a.focus("ai:base");
         return;
     }
-    if !a.val("ai:key").trim().is_empty() || p.b("local") {
+    if !a.val("ai:key").trim().is_empty() || p.b("local") || saved(a, &id) {
         models(a);
     } else {
         a.focus("ai:key");
     }
 }
 
+/// 这一家已经存过密钥，可以直接再加一个模型。
+fn saved(a: &App, id: &str) -> bool {
+    a.state.l("ais").iter().any(|x| x.s("provider") == id)
+}
+
 fn body(a: &App) -> Value {
     let p = a.ai.provider.as_ref().map(|p| p.s("id").to_string()).unwrap_or_default();
     let base = if p == "custom" { a.val("ai:base").trim() } else { "" };
-    json!({"Provider": p, "Key": a.val("ai:key").trim(), "Base": base})
+    json!({"ID": a.ai.id, "Provider": p, "Key": a.val("ai:key").trim(), "Base": base})
 }
 
 /// 读取这家的全部模型。
@@ -94,10 +99,8 @@ fn use_model(a: &mut App, m: Value) {
         a.ai.trying.clear();
         match r {
             Ok(_) => {
-                a.ai = Ai { list: std::mem::take(&mut a.ai.list), ..Default::default() };
-                a.ui.edit("ai:key").set("");
-                a.toast("AI 已接入");
-                a.load_config();
+                a.toast(if a.ai.id.is_empty() { "AI 已接入" } else { "已换好" });
+                close(a);
                 a.refresh();
             }
             Err(e) => a.ai.err = e,
@@ -106,25 +109,27 @@ fn use_model(a: &mut App, m: Value) {
 }
 
 pub fn ready(a: &App) -> bool {
-    !a.config.at("config.llm").s("kind").is_empty()
+    !a.state.l("ais").is_empty()
+}
+
+fn close(a: &mut App) {
+    a.ai = Ai { list: std::mem::take(&mut a.ai.list), ..Default::default() };
+    a.ui.edit("ai:key").set("");
+    a.ui.edit("ai:model").set("");
 }
 
 pub fn view(a: &mut App) -> El {
     let t = a.ui.theme;
-    if ready(a) && !a.ai.edit {
-        return current(a);
-    }
     let has = ready(a);
+    if has && !a.ai.edit {
+        return list(a);
+    }
     let p = a.ai.provider.clone();
     let custom = p.as_ref().is_some_and(|p| p.s("id") == "custom");
-    let key = field("ai:key").pass().hint("粘贴 API 密钥，会自动认出是哪家").pads(8., 12.).r(9.).bg(t.field).line(t.line).grow().enter(|a| if a.ai.provider.is_some() { models(a) });
+    let key = field("ai:key").pass().hint(if p.as_ref().is_some_and(|p| saved(a, p.s("id"))) { "已保存密钥，要换才填" } else { "粘贴 API 密钥，会自动认出是哪家" }).pads(8., 12.).r(9.).bg(t.field).line(t.line).grow().enter(|a| if a.ai.provider.is_some() { models(a) });
     let mut l: Vec<El> = vec![];
     if has {
-        l.push(row![text("更换 AI").px(15.).semi().grow(), btn(&t, "取消").on(|a| {
-            a.ai.edit = false;
-            a.ai.provider = None;
-            a.ai.models = None;
-        })]);
+        l.push(row![text(if a.ai.id.is_empty() { "再加一个 AI" } else { "更换" }).px(15.).semi().grow(), btn(&t, "取消").on(close)]);
     }
     let local = p.as_ref().is_some_and(|p| p.b("local"));
     if !local {
@@ -208,7 +213,7 @@ fn model_list(a: &mut App) -> El {
     };
     let q = a.val("ai:model").trim().to_lowercase();
     let busy = !a.ai.trying.is_empty();
-    let now = a.config.at("config.llm").s("model").to_string();
+    let now = a.state.l("ais").iter().find(|x| x.s("id") == a.ai.id).map(|x| x.s("model").to_string()).unwrap_or_default();
     let rows: Vec<El> = l.iter().filter(|m| q.is_empty() || m.s("id").to_lowercase().contains(&q) || m.s("name").to_lowercase().contains(&q)).take(200).map(|m| {
         let (id, name) = (m.s("id"), m.s("name"));
         let m2 = m.clone();
@@ -231,35 +236,73 @@ fn model_list(a: &mut App) -> El {
     ].gap(10.)
 }
 
-fn current(a: &mut App) -> El {
+/// 已接入的 AI，从上往下用。
+fn list(a: &mut App) -> El {
     let t = a.ui.theme;
-    let c = a.config.at("config.llm").clone();
-    let name = a.config.s("aiName").to_string();
-    let vis = c.b("vision");
-    let id = a.config.s("aiProvider").to_string();
-    let base = c.s("baseUrl").to_string();
-    let edit = move |a: &mut App, keep: bool| {
-        a.ai = Ai { edit: true, list: std::mem::take(&mut a.ai.list), ..Default::default() };
-        a.ui.edit("ai:key").set("");
-        a.ui.edit("ai:base").set(&base);
-        if keep {
-            let p = a.ai.list.iter().find(|p| p.s("id") == id).cloned().unwrap_or_else(|| json!({"id": id, "name": a.config.s("aiName")}));
-            a.ai.provider = Some(p);
-            models(a);
-        } else {
-            a.ai.all = true;
-            providers(a);
+    let l = a.state.l("ais").to_vec();
+    let n = l.len();
+    let ids: Vec<String> = l.iter().map(|x| x.s("id").to_string()).collect();
+    let swap = |i: usize, j: usize| {
+        let mut v = ids.clone();
+        v.swap(i, j);
+        move |a: &mut App| {
+            a.call("ai:order", "/api/ai/order", Some(json!({"IDs": v})), |a, r| match r {
+                Ok(_) => a.refresh(),
+                Err(e) => a.oops(&e),
+            })
         }
     };
-    let e2 = edit.clone();
+    let mut rows: Vec<El> = l.iter().enumerate().map(|(i, x)| {
+        let (up, down) = (tool(&t, Icon::Above, "上移"), tool(&t, Icon::Down, "下移"));
+        let (x1, id, name) = (x.clone(), x.s("id").to_string(), format!("{} 的 {}", x.s("name"), x.s("model")));
+        let note = x.s("text");
+        row![
+            text((i + 1).to_string()).color(t.faint).mid().lines(1).w(18.),
+            col![
+                row![text(x.s("name")).semi().lines(1), if x.b("vision") { tag("能看图", t.good) } else { tag("看不了图", t.soft) }, (n > 1 && x.b("now")).then(|| tag("正在用", t.accent))].gap(8.),
+                dim(&t, x.s("model")).lines(1),
+                (!note.is_empty()).then(|| text(note).px(12.5).color(if x.b("bad") { t.warn } else { t.soft }).lines(2)),
+            ].gap(1.).grow(),
+            (n > 1).then(|| if i > 0 { up.on(swap(i, i - 1)) } else { up.disabled(true) }),
+            (n > 1).then(|| if i + 1 < n { down.on(swap(i, i + 1)) } else { down.disabled(true) }),
+            btn(&t, "更换").on(move |a| {
+                close(a);
+                (a.ai.edit, a.ai.id) = (true, x1.s("id").into());
+                a.ui.edit("ai:base").set(if x1.s("provider") == "custom" { x1.s("base") } else { "" });
+                let p = a.ai.list.iter().find(|p| p.s("id") == x1.s("provider")).cloned();
+                a.ai.provider = Some(p.unwrap_or_else(|| json!({"id": x1.s("provider"), "name": x1.s("name"), "local": x1.b("local")})));
+                models(a);
+            }),
+            tool(&t, Icon::Trash, "删除").on(move |a| {
+                let id = id.clone();
+                let last = a.state.l("ais").len() == 1;
+                let note = if last { "会删除保存的密钥。追番照常进行，但不能看图认番，也听不懂太随意的说法。" } else { "会删除为它保存的密钥，其他 AI 不受影响。" };
+                ask(a, &format!("删除 {name}？"), note, "删除", true, None, move |a, _| {
+                    a.act("/api/ai/remove", json!({"ID": id}), "已删除");
+                    a.refresh();
+                });
+            }),
+        ].gap(8.).pads(9., 14.)
+    }).collect();
+    rows.push(row![btn(&t, "再加一个 AI").on(|a| {
+        close(a);
+        (a.ai.edit, a.ai.all) = (true, true);
+        a.ui.edit("ai:base").set("");
+        providers(a);
+        a.focus("ai:key");
+    }), dim(&t, if n > 1 { "同一家也可以加好几个模型" } else { "现在只有一个，它没反应时没有别的可换" }).lines(1)].gap(12.).pads(10., 14.));
+    let mut more: Vec<El> = vec![];
+    if n > 1 {
+        more.push(settings::num(a, "aiWait", "多久没反应就换下一个", "看图时会等两倍的时间；一直在回答的不会打断", "秒"));
+    }
+    more.push(settings::test(a, "aitest", "全部测一遍", "/api/test/ai", |v| {
+        let bad: Vec<&str> = v.l("bad").iter().filter_map(|x| x.as_str()).collect();
+        if bad.is_empty() { Ok("都能用".into()) } else { Err(bad.join("；")) }
+    }));
+    let blind = !l.iter().any(|x| x.b("vision"));
     col![
-        group(&t, vec![
-            row![row![icon(Icon::Spark, 22., t.accent)].size(40., 40.).r(10.).bg(t.tint).middle(), col![text(if name.is_empty() { c.s("baseUrl").to_string() } else { name }).semi().lines(1), dim(&t, c.s("model")).lines(1)].grow(), if vis { tag("能看图", t.good) } else { tag("看不了图", t.warn) }].gap(12.).pad(14.),
-            row![btn(&t, "换个模型").on(move |a| edit(a, true)), btn(&t, "换一家服务商").on(move |a| e2(a, false)), space(), btn(&t, "停用").on(|a| ask(a, "停用 AI？", "会删除保存的密钥。追番照常进行，但不能看图认番，也听不懂太随意的说法。", "停用", true, None, |a, _| {
-                a.act("/api/ai/off", json!({}), "AI 已停用");
-                a.load_config();
-            }))].gap(8.).pads(10., 14.),
-        ]),
-        (!vis).then(|| tip(&t, Icon::Photo, t.warn, "这个模型看不了图。发图认番要换成标着“能看图”的模型，或者用对话页右上角的范本，让别的 AI 帮忙看。")),
+        group(&t, rows),
+        group(&t, more),
+        blind.then(|| tip(&t, Icon::Photo, t.warn, "这里的模型都看不了图。发图认番要再加一个标着“能看图”的，或者用对话页右上角的范本，让别的 AI 帮忙看。")),
     ].gap(12.)
 }

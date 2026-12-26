@@ -186,7 +186,7 @@ func TestChatAI(t *testing.T) {
 	cfg, _ := config.Open(dir)
 	c := cfg.Get()
 	c.Root = t.TempDir()
-	c.LLM.Kind, c.LLM.BaseURL, c.LLM.Key, c.LLM.Model, c.LLM.Vision = "openai", ai.URL, "k", "m", true
+	c.AIs = []config.AI{{ID: "1", Kind: "openai", BaseURL: ai.URL, Key: "k", Model: "m", Vision: true}}
 	if err := cfg.Set(c); err != nil {
 		t.Fatal(err)
 	}
@@ -255,13 +255,31 @@ func TestChatAI(t *testing.T) {
 		t.Fatalf("%+v", m)
 	}
 
+	// 第一个 AI 用不了时自动换下一个，并告诉用户；下一句直接用后面的。
+	poor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "{}", 402) }))
+	defer poor.Close()
+	if err := cfg.Update(func(c *config.Config) {
+		c.AIs = append([]config.AI{{ID: "2", Kind: "openai", BaseURL: poor.URL, Key: "k", Model: "p"}}, c.AIs...)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		id, _ = e.Chat.Send("你好", nil)
+		if m = waitChat(t, e.Chat, id); m.Text != answer || m.State != ChatDone || len(m.Notes) != 1-i || i == 0 && !strings.Contains(m.Notes[0], "账户余额不足，换成 ") {
+			t.Fatalf("%+v", m)
+		}
+	}
+	if ev := e.Events(1); len(ev) != 1 || !strings.Contains(ev[0].Text, "余额不足。请到“设置 → AI”") {
+		t.Error(ev)
+	}
+
 	// 重新打开后对话还在。
 	e.Chat.save()
-	if e2, err := New(dir, cfg, nil); err != nil || len(e2.Chat.msgs) != 6 {
+	if e2, err := New(dir, cfg, nil); err != nil || len(e2.Chat.msgs) != 10 {
 		t.Fatal(err)
 	}
 	ep, rev, l := e.Chat.Since(0, 0)
-	if len(l) != 6 {
+	if len(l) != 10 {
 		t.Fatal(len(l))
 	}
 	if _, _, l = e.Chat.Since(ep, rev); len(l) != 0 {

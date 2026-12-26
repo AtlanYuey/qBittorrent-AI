@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"sort"
@@ -87,6 +88,21 @@ func ByBase(kind, base string) (Provider, bool) {
 		}
 	}
 	return Provider{}, false
+}
+
+// Label 返回一项 AI 设置是哪一家，以及显示的名字。
+func Label(provider, kind, base string) (id, name string) {
+	p, ok := Find(provider)
+	if !ok && provider == "" { // 旧版本里手填的
+		p, ok = ByBase(kind, base)
+	}
+	if ok {
+		return p.ID, p.Name
+	}
+	if u, err := url.Parse(base); err == nil && u.Host != "" {
+		return "custom", u.Host
+	}
+	return "custom", "自定义接口"
 }
 
 func (p Provider) models() []Model {
@@ -270,10 +286,10 @@ func fetchModels(ctx context.Context, kind, base, key string) ([]Model, error) {
 		return nil, fatalErr{netx.Friendly(req.URL.Host, err)}
 	}
 	switch c := resp.StatusCode; {
-	case c == 401 || c == 403 || c == 400 && regexp.MustCompile(`(?i)api.?key`).Match(b):
+	case c == 401 || c == 403 || c == 400 && reKey.Match(b):
 		return nil, fatalErr{errors.New("密钥不对，或者不是这一家的密钥")}
 	case c/100 != 2:
-		return nil, statusErr(c, "", errText(b))
+		return nil, statusErr(c, "", errText(b), resp.Header)
 	}
 	type item struct {
 		ID           string `json:"id"`

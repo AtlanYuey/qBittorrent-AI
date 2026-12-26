@@ -76,7 +76,7 @@ func TestDemo(t *testing.T) {
 	e.Latest = func(ctx context.Context, l []source.Site) []source.Item { e.Hub.Latest(ctx, l); return nil }
 	e.Fetch = func(context.Context, source.Query, []source.Site) ([]source.Item, map[string]error) { return nil, nil }
 	s := New(dir, cfg, e, tg.New(dir))
-	s.Version = "2.1.1"
+	s.Version = "2.2.0"
 	auto := true
 	s.Autostart = func(v *bool) bool {
 		if v != nil {

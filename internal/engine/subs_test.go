@@ -72,7 +72,7 @@ func TestSubSources(t *testing.T) {
 	cfg, _ := config.Open(dir)
 	c := cfg.Get()
 	c.Root = root
-	c.LLM.Kind, c.LLM.BaseURL, c.LLM.Key, c.LLM.Model = "openai", ai.URL, "k", "m"
+	c.AIs = []config.AI{{ID: "1", Kind: "openai", BaseURL: ai.URL, Key: "k", Model: "m"}}
 	if err := cfg.Set(c); err != nil {
 		t.Fatal(err)
 	}
