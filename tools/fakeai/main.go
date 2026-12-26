@@ -48,6 +48,27 @@ func answer(body string) any {
 			show("FX战士久留美", "FX戦士くるみちゃん", "2026-10", "1"), show("葬送的芙莉莲", "葬送のフリーレン", "2023-09", ""),
 			show("孤独摇滚！", "ぼっち・ざ・ろっく！", "2022-10", "1"), show("莉可丽丝", "リコリス・リコイル", "2022-07", "1"),
 			show("迷宫饭", "ダンジョン飯", "2024-01", "1"), show("摇曳露营△", "ゆるキャン△", "2018-01", "1")}}
+	case strings.Contains(sys, "folders 是用户自己建的文件夹名"):
+		var in struct {
+			Shows []struct {
+				ID    int
+				Names []string
+			}
+			Folders []struct {
+				ID   int
+				Name string
+			}
+		}
+		_ = json.Unmarshal([]byte(last), &in)
+		l := []obj{}
+		for _, f := range in.Folders {
+			for _, x := range in.Shows {
+				if want := map[string]string{"地下城吃货": "迷宫饭", "露营少女": "摇曳露营"}[f.Name]; want != "" && strings.Contains(strings.Join(x.Names, " "), want) {
+					l = append(l, obj{"show": x.ID, "folder": f.ID, "sure": true})
+				}
+			}
+		}
+		return obj{"pairs": l}
 	case strings.Contains(sys, "字幕频道里的文件名"):
 		var l []obj
 		for i, s := range strings.Split(strings.TrimSpace(last), "\n") {

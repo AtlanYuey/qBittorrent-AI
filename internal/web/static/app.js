@@ -77,7 +77,7 @@ function page(tab, ...body) {
   $app.replaceChildren(
     h("header.bar", {}, h("div", {},
       h("a.logo", { href: "#/" }, h("img", { src: "icon.svg", alt: "" }), h("span", {}, "AY-Anime")),
-      h("nav", {}, link("", "对话"), link("shows", "在追"), link("log", "动态"), link("set", "设置")),
+      h("nav", {}, link("", "对话"), link("days", "更新表"), link("shows", "在追"), link("log", "动态"), link("set", "设置")),
       h("div.lights", {},
         light(q.qbError ? "no" : q.qb ? "ok" : "mid", q.qbError ? "qBittorrent 未连接" : "qBittorrent " + q.qb, "#/set/qb"),
         light(tg === "ready" ? "ok" : tg === "error" ? "no" : "mid", tg === "ready" ? "Telegram" : "Telegram 未登录", "#/set/tg"),
@@ -161,7 +161,7 @@ function drawChat() {
 const mine = m => h("div.mine", {}, (m.images || []).length > 0 && h("div.pics", {}, m.images.map(i => h("a", { href: "/api/chat/image?id=" + encodeURIComponent(i), target: "_blank" }, h("img", { src: "/api/chat/image?s=1&id=" + encodeURIComponent(i), alt: "发送的图片" })))), m.text && h("div.bubble", {}, m.text));
 const plain = t => (t || "").replace(/\*\*|`/g, "").replace(/^\s*[-*] /gm, "•  ").replace(/^#+ */gm, "").trim();
 function answer(m) {
-  const wait = { look: "正在看图…", think: "正在想…", search: "正在查找番剧资料…", write: m.text ? "" : "正在回答…" }[m.state], post = (p, b, t) => act(() => api("chat/" + p, { ID: m.id, ...b }), t);
+  const wait = { look: "正在看图…", think: "正在想…", search: "正在查找番剧资料…", folder: "正在整理文件夹…", write: m.text ? "" : "正在回答…" }[m.state], post = (p, b, t) => act(() => api("chat/" + p, { ID: m.id, ...b }), t);
   const l = m.found || [], sure = l.filter(f => f.state === "sure").length;
   return h("div.reply", {}, h("img", { src: "icon.svg", alt: "" }), h("div.grow", {},
     m.text && h("div.text", { class: m.state === "error" && "bad" }, plain(m.text)),
@@ -179,9 +179,29 @@ function foundRow(f, i, post) {
   const info = c && [c.nameCn && c.name, c.date, c.total && c.total + " 集"].filter(Boolean).join(" · ");
   const other = ["sure", "tracking"].includes(f.state) && cs.length > 1 && h("select", { "aria-label": "换一部", onchange: e => pick(+e.target.value) }, cs.map(x => { const o = h("option", { value: x.id }, `${nm(x)}（${x.date || "日期不明"}）`); o.selected = x.id === f.pick; return o; }));
   const ctl = { search: "正在查找…", adding: "正在添加…", sure: [h("button.btn.slim", { onclick: () => pick(0) }, "不要"), h("button.btn.slim.main", { onclick: () => post("add", { Items: [i] }) }, "开始追")], added: h("a", { href: "#/show/" + f.show }, "已开始追"), tracking: h("a", { href: "#/show/" + f.show }, "本来就在追"),
-    skip: h("button.btn.slim", { onclick: () => pick(f.pick || cs[0]?.id) }, "放回来"), pick: h("button.btn.slim", { onclick: () => pick(0) }, "都不是"), error: cs.length > 0 && h("button.btn.slim", { onclick: () => pick(f.pick || cs[0].id) }, "再试") }[f.state];
-  return h("div.found", { class: f.state === "skip" && "off" }, cover(c?.image), h("div.grow", {}, h("strong", {}, c ? nm(c) : f.title || f.origin), h("div.small", { class: f.state === "error" ? "bad" : "soft" }, f.state === "pick" ? "有几部相近，点一下你要的那部" : f.state === "none" ? f.note || "没有找到，可以打字告诉我它的原名" : f.state === "error" ? f.note : info), other), h("div.row", {}, ctl),
+    none: h("button.btn.slim", { onclick: () => pick(0) }, "不要"), skip: cs.length > 0 && h("button.btn.slim", { onclick: () => pick(f.pick || cs[0].id) }, "放回来"), pick: h("button.btn.slim", { onclick: () => pick(0) }, "都不是"), error: cs.length > 0 && h("button.btn.slim", { onclick: () => pick(f.pick || cs[0].id) }, "再试") }[f.state];
+  return h("div.found", { class: f.state === "skip" && "off" }, cover(c?.image), h("div.grow", {}, h("strong", {}, c ? nm(c) : f.title || f.origin), h("div.small", { class: f.state === "error" ? "bad" : "soft" }, f.state === "pick" ? "有几部相近，点一下你要的那部" : f.state === "none" ? f.note || "没有找到，可以打字告诉我它的原名" : f.state === "error" ? f.note : info), f.folder && f.state !== "skip" && h("div.small.soft", { title: f.dir }, "📁 " + f.folder), other), h("div.row", {}, ctl),
     f.state === "pick" && h("div.picks", {}, cs.slice(0, 6).map(x => h("button.pick", { onclick: () => pick(x.id) }, cover(x.image), h("div.grow", {}, h("strong", {}, nm(x)), h("div.small.soft", {}, [x.date, x.platform].filter(Boolean).join(" · ")))))));
+}
+
+// ---- 更新表 ----
+function dayRow(r) {
+  const soon = r.state === "soon" || r.state === "wait";
+  const st = { ready: ["good", "✓ 可以看了"], sub: ["warn", "还缺字幕"], down: ["", "下载中 " + Math.floor(100 * (r.progress || 0)) + "%"], error: ["bad", "出错了"], wait: ["warn", "还没有资源"], soon: ["soft", "还没更新"] }[r.state] || ["", ""];
+  return h("a.day", { href: "#/show/" + r.show, class: r.state === "soon" && "soon" }, h("span.num.small.soft", {}, r.clock ? (soon ? "约 " : "") + r.clock : "—"), cover(r.image),
+    h("div.grow", {}, h("div.cut", {}, r.name), h("div.small.soft", {}, `第 ${r.eps} 集`, r.late && [" ", h("span.tag", {}, "补齐")], (r.state === "wait" || r.state === "error") && r.note && " · " + r.note)), h("span.small", { class: st[0] }, st[1]));
+}
+function days() {
+  const l = S.days || [], set = h("p.small.soft.daynote", {}, S.dayNote, "　", h("a", { href: "#/set/days" }, "调整"));
+  if (!S.shows.length || l.length < 2) return page("days", h("section.panel", {}, h("div.empty", {}, "追了番以后，每天下好的新集数会按天列在这里。")));
+  const card = (d, plan, when, none) => {
+    const soon = d.rows.filter(r => r.state === "soon"), out = d.rows.filter(r => r.state !== "soon");
+    return h("section.panel.block", {}, h("header", {}, h("h2", {}, plan), h("span.small.soft", {}, `${when}更新的，${d.title}`)), out.length ? out.map(dayRow) : h("div.pad.small.soft", {}, none),
+      soon.length > 0 && [h("div.more.small.soft", {}, `今天还会更新 ${soon.length} 部`), soon.map(dayRow)]);
+  };
+  page("days", h("div.two", {}, card(l[1], "今天看", "昨天", "这一天没有更新"), card(l[0], "明天看", "今天", "今天还没有更新")),
+    l.length > 2 && h("section.panel.block", {}, h("header", {}, h("h2", {}, "前几天")), l.slice(2).map(d => h("div.past", {}, h("span.small.soft", {}, d.title),
+      h("div.row", {}, d.rows.map(r => h("a.chip", { href: "#/show/" + r.show, title: r.clock }, r.name, " ", h("b", { class: { ready: "good", error: "bad" }[r.state] || "warn" }, r.eps))))))), set);
 }
 
 // ---- 在追 ----
@@ -349,6 +369,33 @@ function drawSettings() {
 
   const saveText = h("span.soft.grow", {}, dirty ? "有未保存的修改" : ""), saveBtn = h("button.btn.main", { type: "button", disabled: !dirty, onclick: save }, "保存设置");
 
+  // 搬运组
+  c.rippers ||= []; c.rippersNew ||= [];
+  const rippers = h("ol.order"), newName = h("input", { type: "text", placeholder: "组名", "aria-label": "搬运组的名字" });
+  const addRipper = () => { const n = newName.value.trim(); if (!n) return; if (!c.rippers.includes(n)) c.rippers.push(n); c.rippersNew = c.rippersNew.filter(x => x !== n); newName.value = ""; mark(); drawRippers(); };
+  const drawRippers = () => rippers.replaceChildren(...c.rippers.map((n, i) => h("li", {}, h("span.rank.num", {}, i + 1), h("span.grow", {}, n),
+    h("button.btn", { type: "button", disabled: i === 0, "aria-label": n + " 上移", onclick: () => { c.rippers.splice(i - 1, 0, c.rippers.splice(i, 1)[0]); mark(); drawRippers(); } }, "↑"),
+    h("button.btn", { type: "button", disabled: i === c.rippers.length - 1, "aria-label": n + " 下移", onclick: () => { c.rippers.splice(i + 1, 0, c.rippers.splice(i, 1)[0]); mark(); drawRippers(); } }, "↓"),
+    h("button.btn", { type: "button", "aria-label": "去掉 " + n, onclick: () => { c.rippers.splice(i, 1); mark(); drawRippers(); } }, "×"))),
+    ...c.rippersNew.map(n => h("li", {}, h("span.rank", {}, "·"), h("span.grow", {}, n, " ", h("span.tag.src", {}, "新发现")),
+      h("button.btn", { type: "button", onclick: () => { c.rippersNew = c.rippersNew.filter(x => x !== n); c.rippers.push(n); mark(); drawRippers(); } }, "排进名单"),
+      h("button.btn", { type: "button", "aria-label": "去掉 " + n, onclick: () => { c.rippersNew = c.rippersNew.filter(x => x !== n); mark(); drawRippers(); } }, "×"))));
+  drawRippers();
+
+  // 资源站：添加和删除马上生效，不用再点保存
+  const sites = h("div.sites"), siteURL = h("input", { type: "text", placeholder: "网站首页或 RSS 地址，搜索地址里用 {q} 代替番名", "aria-label": "资源站地址" });
+  const reSites = async () => { const n = await api("config"); C.sites = n.sites; c.feeds = n.config.feeds; drawSites(); };
+  const addSite = async ev => {
+    if (!siteURL.value.trim()) return;
+    ev.target.disabled = true;
+    try { const r = await api("site/add", { URL: siteURL.value.trim() }); siteURL.value = ""; toast(`已添加“${r.name}”，读到 ${r.count} 条`); await reSites(); } catch (e) { toast(e.message); }
+    ev.target.disabled = false;
+  };
+  const drawSites = () => sites.replaceChildren(...C.sites.map(s => h("div.site", {}, h("label.check.grow", {}, h("input", { type: "checkbox", checked: !(c.sitesOff || []).includes(s.name), onchange: e => { c.sitesOff = (c.sitesOff || []).filter(x => x !== s.name); if (!e.target.checked) c.sitesOff.push(s.name); mark(); } }),
+    h("span", {}, s.name, h("div.small", { class: s.bad ? "warn" : "soft" }, s.text))),
+    s.custom && h("button.btn.slim", { type: "button", onclick: () => ask(`删除“${s.name}”？`, "以后不再读这个站，已下载的不受影响。", "删除", () => act(async () => { await api("site/remove", { Name: s.name }); await reSites(); }, "已删除")) }, "删除"))));
+  drawSites();
+
   // 来源顺序
   const order = h("ol.order"), drawOrder = () => order.replaceChildren(...c.order.map((n, i) => h("li", {}, h("span.rank.num", {}, i + 1), h("span.grow", {}, { CR: "CR（Crunchyroll）", "B-Global": "B-Global（哔哩哔哩国际版）", Baha: "Baha（巴哈姆特动画疯）" }[n] || n),
     h("button.btn", { type: "button", disabled: i === 0, "aria-label": n + " 上移", onclick: () => { c.order.splice(i - 1, 0, c.order.splice(i, 1)[0]); mark(); drawOrder(); } }, "↑"),
@@ -386,13 +433,16 @@ function drawSettings() {
   const autoBox = C.autostart !== undefined && h("label.check", {}, h("input", { type: "checkbox", checked: C.autostart, onchange: e => { C.autostart = e.target.checked; C.autoTouched = true; mark(); } }), h("span", {}, "开机后自动启动"));
 
   page("set", h("div.set", {},
-    h("aside", {}, [["root", "保存位置"], ["qb", "qBittorrent"], ["source", "来源优先级"], ["sub", "字幕样式"], ["tg", "Telegram"], ["ai", "AI"], ["lan", "设备与访问"], ["net", "网络代理"], ["note", "通知"]].map(([k, t]) => h("a", { href: "#/set/" + k }, t))),
+    h("aside", {}, [["root", "保存位置"], ["days", "更新表"], ["qb", "qBittorrent"], ["source", "来源优先级"], ["sub", "字幕样式"], ["tg", "Telegram"], ["ai", "AI"], ["lan", "设备与访问"], ["net", "网络代理"], ["note", "通知"]].map(([k, t]) => h("a", { href: "#/set/" + k }, t))),
     h("div", {},
       block("root", "保存位置",
         field("根目录", h("div.pair", {}, rootInput, h("button.btn", { type: "button", onclick: () => browse(rootInput) }, "浏览…")), "只影响之后新追的番"),
         field("文件夹", text("pathTemplate"), "{year}-{month} 是开播季度，例如 2026-10；{title} 是番名"),
         field("文件名", text("fileTemplate"), "视频和字幕用同一个名字，例如 FX 战士久留美 S01E01"),
         autoBox),
+      block("days", "更新表",
+        field("一天算到", (() => { const x = pick("dayEnd", [24, 25, 26, 27, 28, 29, 30].map(n => [n, n === 24 ? "24:00（零点）" : `${n}:00（凌晨 ${n - 24} 点）`])); x.onchange = e => put("dayEnd", +e.target.value); return x; })(), "在这之前更新的都算前一天，例如凌晨 1:30 写成 25:30"),
+        field("按哪里的时间", pick("dayZone", [["cst", "北京时间"], ["jst", "日本时间"], ["local", "主端当地时间"]]))),
       block("qb", "qBittorrent",
         h("p.small.soft", {}, "先在 qBittorrent 的“工具 → 选项 → Web UI”里勾选启用，再把那里的端口、用户名和密码填到这里。"),
         field("地址", text("qb.url")), field("用户名", text("qb.user")), field("密码", secret("qb.pass", "qbPass")),
@@ -400,12 +450,13 @@ function drawSettings() {
         field("做种到分享率", num("seedRatio"), "达到后停止做种，-1 表示不限"), field("最多做种天数", num("seedDays"), "两个条件先到先停，-1 表示不限")),
       block("source", "来源优先级",
         field("顺序", order, "从上往下选，同一级里再比字幕、画质、完整度和更新速度"),
-        field("偏好的组", lines("groups"), "每行一个，越靠前越优先"), field("不要的组", lines("block", { rows: 2 }), "每行一个"),
+        field("搬运组", h("div", {}, rippers, h("div.pair", { class: "acts" }, newName, h("button.btn", { type: "button", onclick: addRipper }, "添加"))), "CR、B-Global、Baha 常有好几家同时发，同一个来源里按这里的顺序选，和字幕组分开排。新见到的组会自动加进来"),
+        field("偏好的字幕组", lines("groups"), "每行一个，越靠前加分越多。好几家都有时，先看画面有多精细，不选最小的"), field("不要的组", lines("block", { rows: 2 }), "每行一个"),
         field("主源晚到", h("div.pair", {}, num("waitHours", { min: 0 }), "小时后改用备用源"), "超过这个时间主源还没更新，就先下别的来源"),
         tick("upgrade", "主源补上后自动换回", "只替换程序自己下载的备用文件"),
-        field("检查间隔", h("div.pair", {}, num("pollMinutes", { min: 5 }), "分钟"), "接近更新时间时会自动加快到 3 分钟"),
-        field("资源站", h("div", {}, C.sites.map(s => h("label.check", {}, h("input", { type: "checkbox", checked: c.sites.includes(s), onchange: e => { c.sites = C.sites.filter(x => x === s ? e.target.checked : c.sites.includes(x)); mark(); } }), s)))),
-        h("div.row", {}, testBtn("sites", "测试资源站", siteOut, r => Object.entries(r.sites).map(([k, v]) => h("div", {}, k + "：" + v)))), siteOut),
+        field("检查间隔", h("div.pair", {}, num("pollMinutes", { min: 5 }), "分钟"), "快到更新时间时自动加快到 5 分钟"),
+        field("资源站", h("div", {}, sites, h("div.pair", { class: "acts" }, siteURL, h("button.btn", { type: "button", onclick: addSite }, "添加"))), "像 RSS 订阅一样定时把每个站都读一遍"),
+        h("div.row", {}, testBtn("sites", "现在全部读一遍", siteOut, r => { C.sites = r.list; drawSites(); const bad = r.list.filter(x => x.bad); return bad.length ? "读不到：" + bad.map(x => x.name).join("、") : "都正常"; })), siteOut),
       block("sub", "字幕样式",
         tick("subtitle.enabled", "自动处理字幕"), screen, h("p.small.soft", {}, "示意效果。对白会改成下面的样式；画面上的招牌、标题等保持原样，只按比例缩放。"),
         field("字体", text("subtitle.look.font", { after: preview }), h("span", {}, "播放视频的电脑上要装有这个字体。", C.font && [h("a", { href: "/api/font", download: "AtlanYueySansRSC-SemiBold.ttf" }, "下载 AtlanYuey 圆体"), "，下载后右键选“为所有用户安装”"])),
@@ -501,6 +552,7 @@ async function refresh() {
   const [r, id] = route();
   if (r === "") home();
   else if (r === "shows") list();
+  else if (r === "days") days();
   else if (r === "show" && D?.id === id && !document.querySelector("dialog")) await show(id, true);
   else if (r === "log") await logs();
   else if (r === "set") settings.tick?.();
@@ -512,6 +564,7 @@ async function go() {
   else if (r === "log") await logs();
   else if (r === "set") { if (x && document.querySelector(".set")) document.getElementById("s-" + x)?.scrollIntoView(); else await settings(x); }
   else if (r === "shows") { list(); scrollTo(0, 0); }
+  else if (r === "days") { days(); scrollTo(0, 0); }
   else { home(); scrollTo(0, document.body.scrollHeight); }
 }
 addEventListener("hashchange", () => go().catch(e => { console.error(e); toast(e.message); }));

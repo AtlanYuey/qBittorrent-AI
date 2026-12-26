@@ -113,6 +113,9 @@ fn test(a: &mut App, key: &'static str, label: &str, path: &'static str, show: f
         a.notes.remove(key);
         a.call(key, path, Some(json!({})), move |a, r| {
             a.notes.insert(key.into(), r.map(|v| show(&v)));
+            if key == "sites" {
+                a.load_config(); // 刷新每个站的近况
+            }
         });
     }) };
     let out = a.notes.get(key).map(|r| match r {
@@ -214,8 +217,15 @@ fn general(a: &mut App, c: &Value) -> El {
         let root = c.at("config").s("root");
         format!("{}\\{}\\{}.mkv", if root.is_empty() { "…" } else { root }, f(c.at("config").s("pathTemplate")).replace('/', "\\"), f(c.at("config").s("fileTemplate")))
     };
+    let ends = ["24:00（零点）", "25:00（凌晨 1 点）", "26:00（凌晨 2 点）", "27:00（凌晨 3 点）", "28:00（凌晨 4 点）", "29:00（凌晨 5 点）", "30:00（早上 6 点）"];
+    let end = (c.at("config").i("dayEnd") - 24).clamp(0, 6) as usize;
+    let end = select(&t, ends[end], move |_| ends.iter().enumerate().map(|(i, s)| item(s, move |a| a.save("dayEnd", json!(24 + i))).tick(i == end)).collect()).w(190.);
+    let zones = ["cst", "jst", "local"];
+    let zone = zones.iter().position(|z| *z == c.at("config").s("dayZone")).unwrap_or(0);
+    let zone = tabs(a, "zone", &["北京时间".into(), "日本时间".into(), "主端当地".into()], zone, move |a, i| a.save("dayZone", json!(zones[i])));
     col![
         head(&t, "保存位置", ""), group(&t, vec![root, path, file]), dim(&t, format!("例如 {ex}")).trbl(0., 0., 0., 4.),
+        head(&t, "更新表", "").trbl(10., 2., 0., 2.), group(&t, vec![line(&t, "一天算到几点", "在这之前更新的都算前一天，例如凌晨 1:30 写成 25:30", end), line(&t, "按哪里的时间", "", zone)]),
         head(&t, "运行", "").trbl(10., 2., 0., 2.), group(&t, auto.into_iter().chain([line(&t, "外观", "只影响这台电脑", look)]).collect()),
     ].gap(10.)
 }
@@ -240,55 +250,143 @@ fn qb(a: &mut App, c: &Value) -> El {
     ].gap(10.)
 }
 
+fn names(v: &Value, path: &str) -> Vec<String> {
+    v.l(path).iter().filter_map(|x| x.as_str().map(|s| s.into())).collect()
+}
+
+/// 可以上移、下移的清单；`del` 为 true 时还能删除。
+fn ranked(t: &Theme, path: &'static str, list: &[String], label: fn(&str) -> String, del: bool) -> Vec<El> {
+    let n = list.len();
+    list.iter().enumerate().map(|(i, x)| {
+        let set = |f: fn(&mut Vec<String>, usize)| {
+            let list = list.to_vec();
+            move |a: &mut App| {
+                let mut l = list.clone();
+                f(&mut l, i);
+                a.save(path, json!(l));
+            }
+        };
+        let up = tool(t, Icon::Above, "上移");
+        let down = tool(t, Icon::Down, "下移");
+        row![
+            text((i + 1).to_string()).color(t.faint).mid().lines(1).w(18.),
+            text(label(x)).lines(1).grow(),
+            if i > 0 { up.on(set(|l, i| l.swap(i, i - 1))) } else { up.disabled(true) },
+            if i + 1 < n { down.on(set(|l, i| l.swap(i, i + 1))) } else { down.disabled(true) },
+            del.then(|| tool(t, Icon::Close, "从名单里去掉").on(set(|l, i| {
+                l.remove(i);
+            }))),
+        ].gap(8.).pads(0., 14.).h(42.)
+    }).collect()
+}
+
+/// 一个输入框加一个按钮。
+fn adder(a: &mut App, key: &'static str, hint: &str, label: &str, go: fn(&mut App)) -> El {
+    let t = a.ui.theme;
+    let busy = a.is_busy(key);
+    let ready = !a.val(key).trim().is_empty();
+    let b = wait(btn(&t, label), busy, &t);
+    let b = if busy { b } else { b.disabled(!ready).on(go) };
+    row![input(&t, key).hint(hint).enter(go), b].gap(8.).pads(10., 14.)
+}
+
+fn add_ripper(a: &mut App) {
+    let n = a.val("ripper").trim().to_string();
+    if n.is_empty() {
+        return;
+    }
+    let mut l = names(a.config.at("config"), "rippers");
+    if !l.contains(&n) {
+        l.push(n.clone());
+    }
+    let new: Vec<String> = names(a.config.at("config"), "rippersNew").into_iter().filter(|x| *x != n).collect();
+    a.ui.edit("ripper").set("");
+    a.save_all(vec![("rippers", json!(l)), ("rippersNew", json!(new))]);
+}
+
+fn add_site(a: &mut App) {
+    let u = a.val("addsite").trim().to_string();
+    if u.is_empty() {
+        return;
+    }
+    a.blur();
+    a.call("addsite", "/api/site/add", Some(json!({"URL": u})), |a, r| match r {
+        Ok(v) => {
+            a.ui.edit("addsite").set("");
+            a.toast(&format!("已添加“{}”，读到 {} 条{}", v.s("name"), v.i("count"), if v.b("search") { "" } else { "。它不能按番名搜索，只看最新发布" }));
+            a.load_config();
+        }
+        Err(e) => a.oops(&e),
+    });
+}
+
 fn source(a: &mut App, c: &Value) -> El {
     let t = a.ui.theme;
     let cfg = c.at("config").clone();
-    let order: Vec<String> = cfg.l("order").iter().filter_map(|x| x.as_str().map(|s| s.into())).collect();
-    let n = order.len();
-    let rows: Vec<El> = order.iter().enumerate().map(|(i, x)| {
-        let name = match x.as_str() {
-            "CR" => "CR（Crunchyroll）",
-            "B-Global" => "B-Global（哔哩哔哩国际版）",
-            "Baha" => "Baha（巴哈姆特动画疯）",
-            v => v,
-        };
-        let mv = |to: usize| {
-            let order = order.clone();
-            move |a: &mut App| {
-                let mut o = order.clone();
-                let v = o.remove(i);
-                o.insert(to, v);
-                a.save("order", json!(o));
-            }
-        };
-        let up = tool(&t, Icon::Above, "上移");
-        let down = tool(&t, Icon::Down, "下移");
-        row![text((i + 1).to_string()).color(t.faint).mid().lines(1).w(18.), text(name).lines(1).grow(), if i > 0 { up.on(mv(i - 1)) } else { up.disabled(true) }, if i + 1 < n { down.on(mv(i + 1)) } else { down.disabled(true) }].gap(8.).pads(0., 14.).h(42.)
-    }).collect();
-    let good = many(a, "groups", "偏好的组", "每行一个，越靠前越优先", "");
-    let bad = many(a, "block", "不要的组", "每行一个", "");
+    let order = ranked(&t, "order", &names(&cfg, "order"), |x| match x {
+        "CR" => "CR（Crunchyroll）".into(),
+        "B-Global" => "B-Global（哔哩哔哩国际版）".into(),
+        "Baha" => "Baha（巴哈姆特动画疯）".into(),
+        v => v.into(),
+    }, false);
+    let (have, new) = (names(&cfg, "rippers"), names(&cfg, "rippersNew"));
+    let mut rippers = ranked(&t, "rippers", &have, |x| x.into(), true);
+    for x in &new {
+        let (h, n, x1, x2) = (have.clone(), new.clone(), x.clone(), x.clone());
+        let n2 = new.clone();
+        rippers.push(row![
+            text("·").color(t.faint).mid().lines(1).w(18.),
+            row![text(x).lines(1), tag("新发现", t.accent)].gap(8.).grow(),
+            btn(&t, "排进名单").on(move |a| {
+                let mut l = h.clone();
+                l.push(x1.clone());
+                a.save_all(vec![("rippers", json!(l)), ("rippersNew", json!(n.iter().filter(|v| **v != x1).collect::<Vec<_>>()))]);
+            }),
+            tool(&t, Icon::Close, "去掉").on(move |a| a.save("rippersNew", json!(n2.iter().filter(|v| **v != x2).collect::<Vec<_>>()))),
+        ].gap(8.).pads(0., 14.).h(42.));
+    }
+    rippers.push(adder(a, "ripper", "组名", "添加", add_ripper));
+    let good = many(a, "groups", "偏好的字幕组", "每行一个，越靠前加分越多", "");
+    let bad = many(a, "block", "不要的组", "每行一个，这些组的资源一律不下", "");
     let wait = num(a, "waitHours", "主源晚到多久后改用备用源", "到时间主源还没更新，就先下别的来源", "小时");
     let up = toggle(a, c, "upgrade", "主源补上后自动换回", "只替换程序自己下载的备用文件");
-    let poll = num(a, "pollMinutes", "检查间隔", "接近更新时间时会自动加快到 3 分钟", "分钟");
-    let on: Vec<String> = cfg.l("sites").iter().filter_map(|x| x.as_str().map(|s| s.into())).collect();
-    let all: Vec<String> = c.l("sites").iter().filter_map(|x| x.as_str().map(|s| s.into())).collect();
-    let mut sites: Vec<El> = vec![];
-    for x in &all {
-        let v = on.contains(x);
-        let sw = switch(a, &format!("site:{x}"), v);
-        let (all, on, x2) = (all.clone(), on.clone(), x.clone());
-        let err = a.state.at("health").at("sites").get(x).and_then(|e| e.as_str()).unwrap_or("").to_string();
-        sites.push(line(&t, x, &err, sw).on(move |a| {
-            let l: Vec<&String> = all.iter().filter(|s| if **s == x2 { !v } else { on.contains(s) }).collect();
-            a.save("sites", json!(l));
+    let poll = num(a, "pollMinutes", "多久读一遍", "快到更新时间时自动加快到 5 分钟", "分钟");
+    let off = names(&cfg, "sitesOff");
+    let mut sites: Vec<El> = vec![poll];
+    for x in c.l("sites") {
+        let (n, on) = (x.s("name").to_string(), x.b("on"));
+        let sw = switch(a, &format!("site:{n}"), on);
+        let (home, off, n1, n2) = (x.s("home").to_string(), off.clone(), n.clone(), n.clone());
+        let go = tool(&t, Icon::Globe, "打开网站").on(move |_| os::open(&home));
+        let del = x.b("custom").then(|| tool(&t, Icon::Trash, "删除这个站").on(move |a| {
+            let n = n1.clone();
+            ask(a, &format!("删除“{n}”？"), "以后不再读这个站，已下载的不受影响。", "删除", true, None, move |a, _| {
+                a.act("/api/site/remove", json!({"Name": n}), "已删除");
+                a.load_config();
+            });
+        }));
+        let note = text(x.s("text")).px(12.5).color(if x.b("bad") { t.warn } else { t.soft }).lines(2);
+        sites.push(row![col![row![text(&n).lines(1), x.b("custom").then(|| tag("自己添加", t.soft))].gap(8.), note].gap(1.).grow(), del, go, sw].gap(8.).pads(8., 14.).min_h(48.).over(t.hover.fade(0.5)).on(move |a| {
+            let mut l: Vec<String> = off.iter().filter(|s| **s != n2).cloned().collect();
+            if on {
+                l.push(n2.clone());
+            }
+            a.save("sitesOff", json!(l));
         }));
     }
-    sites.push(test(a, "sites", "测试资源站", "/api/test/sites", |v| v.at("sites").as_object().map(|o| o.iter().map(|(k, v)| format!("{k}：{}", v.as_str().unwrap_or(""))).collect::<Vec<_>>().join("\n")).unwrap_or_default()));
+    sites.push(adder(a, "addsite", "网站首页或 RSS 地址，搜索地址里用 {q} 代替番名", "添加", add_site));
+    sites.push(test(a, "sites", "现在全部读一遍", "/api/test/sites", |v| {
+        let l = v.l("list");
+        let bad: Vec<&str> = l.iter().filter(|x| x.b("bad")).map(|x| x.s("name")).collect();
+        let n = l.iter().filter(|x| x.b("on")).count();
+        if bad.is_empty() { format!("{n} 个站都正常") } else { format!("{} 个站正常，读不到：{}", n - bad.len(), bad.join("、")) }
+    }));
     col![
-        head(&t, "来源顺序", "从上往下选。同一级里再比字幕、画质、完整度和更新速度，选定后长期使用。"), group(&t, rows),
-        group(&t, vec![good, bad]),
-        head(&t, "断更时", "").trbl(10., 2., 0., 2.), group(&t, vec![wait, up, poll]),
-        head(&t, "资源站", "").trbl(10., 2., 0., 2.), group(&t, sites),
+        head(&t, "来源顺序", "从上往下选。同一级里再比字幕、画质、完整度和更新速度，条件一样时先发布的优先。选定后长期使用。"), group(&t, order),
+        head(&t, "搬运组", "CR、B-Global、Baha 常有好几家同时发。同一个来源里按这里的顺序选，和字幕组分开排。新见到的组会自动加进来，没排过顺序的几家同级，由程序按字幕和画质挑。").trbl(10., 2., 0., 2.), group(&t, rippers),
+        head(&t, "字幕组", "好几家都有时，先看画面有多精细（按文件大小和编码算，不选最小的），再看字幕和更新速度。").trbl(10., 2., 0., 2.), group(&t, vec![good, bad]),
+        head(&t, "断更时", "").trbl(10., 2., 0., 2.), group(&t, vec![wait, up]),
+        head(&t, "资源站", "像 RSS 订阅一样定时把每个站都读一遍。只要有一个站更新了，马上就能发现。").trbl(10., 2., 0., 2.), group(&t, sites),
     ].gap(10.)
 }
 

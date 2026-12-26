@@ -181,7 +181,10 @@ func TestFolders(t *testing.T) {
 	}
 	// 用户说不要这一部：删掉刚建的空文件夹。
 	if err := e.Chat.Pick(id, 4, 0); err != nil {
-		t.Log("没查到的不能去掉：", err)
+		t.Error(err)
+	}
+	if isDir(filepath.Join(root, "2027-01", "还没有公布的新番")) {
+		t.Error("去掉以后，刚建的空文件夹应删掉")
 	}
 }
 
@@ -242,5 +245,23 @@ func TestRenameWithQB(t *testing.T) {
 		if _, in := under(to, x.SavePath); !ok || err != nil || !x.Done() || x.Failed() || !in {
 			t.Errorf("改名后任务不正常：%+v %v", x, err)
 		}
+	}
+}
+
+// 只差标点、空格的保留用户的写法；繁体的改成简体的正式名。
+func TestFolderScript(t *testing.T) {
+	e, _ := newEngine(t, "2026-12-26 20:00")
+	root := t.TempDir()
+	if err := e.cfg.Update(func(c *config.Config) { c.Root = root }); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"孤獨搖滾", "FX 战士 久留美"} {
+		_ = os.MkdirAll(filepath.Join(root, "2027-01", d), 0o755)
+	}
+	a := &spot{id: 1, name: "孤独摇滚！", names: []string{"孤独摇滚！"}, date: "2027-01-03", sure: true}
+	b := &spot{id: 2, name: "FX战士久留美", names: []string{"FX战士久留美"}, date: "2027-01-03", sure: true}
+	e.place(context.Background(), []*spot{a, b})
+	if got := tree(t, root); got != "2027-01\n2027-01/FX 战士 久留美\n2027-01/孤独摇滚！" {
+		t.Error(got, a.err, b.err)
 	}
 }

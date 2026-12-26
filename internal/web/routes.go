@@ -172,18 +172,17 @@ func (s *Server) aiRoutes(api register) {
 		if err := cl.Ping(ctx); err != nil {
 			return nil, bad("%s", err.Error())
 		}
-		c := s.cfg.Get()
-		c.LLM.Provider, c.LLM.Kind, c.LLM.BaseURL, c.LLM.Key, c.LLM.Model, c.LLM.Vision = p.ID, p.Kind, in.Base, config.Secret(in.Key), in.Model, in.Vision
-		if err := s.cfg.Set(c); err != nil {
+		err = s.cfg.Update(func(c *config.Config) {
+			c.LLM.Provider, c.LLM.Kind, c.LLM.BaseURL, c.LLM.Key, c.LLM.Model, c.LLM.Vision = p.ID, p.Kind, in.Base, config.Secret(in.Key), in.Model, in.Vision
+		})
+		if err != nil {
 			return nil, err
 		}
 		s.eng.Log("info", "", "AI 改用 %s 的 %s", p.Name, in.Model)
 		return done, nil
 	})
 	api("POST /api/ai/off", false, func(w http.ResponseWriter, r *http.Request) (any, error) {
-		c := s.cfg.Get()
-		c.LLM = config.Config{}.LLM
-		return done, s.cfg.Set(c)
+		return done, s.cfg.Update(func(c *config.Config) { c.LLM = config.Config{}.LLM })
 	})
 }
 

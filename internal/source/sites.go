@@ -68,6 +68,30 @@ func (s Site) host() string {
 	return strings.TrimPrefix(u.Host, "www.")
 }
 
+// label 用地址给自己添加的站起个能分清的名字，例如“nyaa.si · 用户名”。
+func (s Site) label() string {
+	u, err := url.Parse(s.Latest)
+	if err != nil {
+		return s.host()
+	}
+	for _, k := range []string{"u", "user", "q", "keyword", "searchstr", "term"} {
+		if v := strings.TrimSpace(u.Query().Get(k)); v != "" && len([]rune(v)) <= 24 {
+			return s.host() + " · " + v
+		}
+	}
+	var last string
+	for _, p := range strings.Split(u.Path, "/") {
+		p = strings.TrimSuffix(strings.TrimSuffix(p, ".xml"), ".rss")
+		if l := strings.ToLower(p); l != "" && l != "rss" && l != "feed" && l != "index" && l != "latest" && len([]rune(p)) <= 24 {
+			last = p
+		}
+	}
+	if last == "" {
+		return s.host()
+	}
+	return s.host() + " · " + last
+}
+
 const bySubject = "\x00subject:" // 搜索词的特殊写法：按 Bangumi 编号查
 
 // terms 是在这个站上找一部番要搜的词。
@@ -373,7 +397,7 @@ func Probe(ctx context.Context, raw string) (Site, []Item, error) {
 			err = errors.New("这份 RSS 里没有种子或磁力链接，用不了")
 		}
 		if s.Name = title; s.Name == "" || len([]rune(s.Name)) > 24 {
-			s.Name = s.host()
+			s.Name = s.label()
 		}
 		return s, l, err
 	}

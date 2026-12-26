@@ -1,8 +1,8 @@
-﻿# 在真实 Windows 上检查：装 1.0 → 直接装新版转换 → 数据都在 → 用界面走一遍 → 卸载 → 全新安装。
-# 参数：新安装包、1.0 安装包、假 AI 程序。
-param([string]$Setup, [string]$OldSetup, [string]$FakeAI)
+﻿# 在真实 Windows 上检查：装 1.0 → 直接装新版转换 → 数据都在 → 用界面走一遍 → 卸载 → 全新安装 → 从 2.0 升级。
+# 参数：新安装包、1.0 安装包、2.0 安装包、假 AI 程序。
+param([string]$Setup, [string]$OldSetup, [string]$Setup20, [string]$FakeAI)
 $ErrorActionPreference = 'Stop'
-$Setup, $OldSetup, $FakeAI = $Setup, $OldSetup, $FakeAI | ForEach-Object { (Resolve-Path $_).Path }
+$Setup, $OldSetup, $Setup20, $FakeAI = $Setup, $OldSetup, $Setup20, $FakeAI | ForEach-Object { (Resolve-Path $_).Path }
 New-Item -ItemType Directory -Force out | Out-Null
 $out = "$PWD\out"
 $here = $PSScriptRoot
@@ -103,8 +103,13 @@ Write-Host '==== 三、用界面走一遍 ===='
 Run-UI 'upgrade' @('wait 欢迎使用', 'sleep 600', 'shot u0', 'click 主端', 'wait 下载到哪里', 'sleep 500', 'shot u1', 'click 继续', 'wait 连接 qBittorrent', 'sleep 400', 'shot u2', 'click 以后再说',
   'wait 接入 AI', 'click 从 280', 'wait 常用', 'sleep 500', 'shot u3', 'click 自定义接口', 'wait 读取模型', 'focus ai:key', 'type test-key-0123456789', 'focus ai:base', 'type http://127.0.0.1:18999/v1', 'click 读取模型', 'wait 能看图', 'click demo-vl-max', 'wait AI 已接入', 'wait 继续', 'click 继续',
   'wait 在另一台电脑', 'sleep 500', 'shot u4', 'click 开始使用', 'wait 想追什么', 'sleep 500', 'shot u5')
-Run-UI 'chat' @('wait 想追什么', "image $here\..\tools\fakeai\season.png", 'sleep 400', 'key Enter', 'wait 摇曳露营 60', 'sleep 2500', 'shot v0', 'click 在追', 'sleep 1500', 'shot v1', 'click FX', 'sleep 1500', 'shot v2',
-  'click 设置', 'sleep 500', 'click 字幕', 'wait 字号', 'sleep 900', 'shot v3', 'click 设备与访问', 'sleep 900', 'shot v4', 'mem')
+New-Item -ItemType Directory -Force "$root\2024-01\地下城吃货" | Out-Null
+Run-UI 'chat' @('wait 想追什么', "image $here\..\tools\fakeai\season.png", 'sleep 400', 'key Enter', 'wait 文件夹： 60', 'sleep 2500', 'shot v0', 'click 更新表', 'wait 换日', 'sleep 800', 'shot v5', 'click 在追', 'sleep 1500', 'shot v1', 'click FX', 'sleep 1500', 'shot v2',
+  'click 设置', 'sleep 500', 'click 字幕', 'wait 字号', 'sleep 900', 'shot v3', 'click 来源', 'wait 黒ネズミたち', 'sleep 600', 'shot v6', 'scroll 1100', 'sleep 600', 'shot v7', 'click 设备与访问', 'sleep 900', 'shot v4', 'mem')
+Check '译名不同的文件夹已改名' ((Test-Path "$root\2024-01\迷宫饭") -and -not (Test-Path "$root\2024-01\地下城吃货"))
+Check '没有的文件夹已建立' (Test-Path "$root\2022-07\莉可丽丝") ((Get-ChildItem $root -Directory -Recurse -Depth 1).Name -join '、')
+$bad = @((Api sites) | Where-Object bad)
+Write-Host "::notice title=资源站::共 $(@(Api sites).Count) 个，读不到 $($bad.Count) 个 $($bad.name -join '、')"
 
 $themes = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 Set-ItemProperty $themes AppsUseLightTheme 0
@@ -162,6 +167,26 @@ Check '界面启动了后台' (Get-Process ay-core -ErrorAction SilentlyContinue
 Check '主端默认开机自启' ((RunKey).'AY-Anime' -like '*--tray*') (RunKey).'AY-Anime'
 Run-UI 'switch' @('wait 想追什么', 'click 设置', 'click 设备与访问', 'click 更改用途…', 'wait 欢迎使用', 'click 连接端', 'wait 改成连接端？', 'sleep 300', 'shot f2', 'click 改成连接端', 'wait 选择主端', 'wait 正在找家里的主端', 'sleep 500')
 Check '改成连接端后后台停下' (-not (Get-Process ay-core -ErrorAction SilentlyContinue) -and -not (RunKey).'AY-Anime')
+
+Write-Host '==== 八、从 2.0 升级 ===='
+Start-Process "$dir\uninstall.exe" -ArgumentList '/S' -Wait; Start-Sleep 6
+if (Test-Path $data) { Move-Item $data "$out\fresh-data" }
+Start-Process $Setup20 -ArgumentList '/S' -Wait
+Start-Process "$dir\ay-core.exe" -ArgumentList '--tray'
+$v = Until 25 { (Api session).version }
+Check '装好 2.0' ($v -eq '2.0.0') $v
+Api config @{ config = @{ root = $root; order = @('CR', 'B-Global', '字幕组', 'Baha'); sites = @('AnimeGarden', 'Nyaa'); groups = @('喵萌奶茶屋', 'LoliHouse'); waitHours = 4 } } | Out-Null
+$name20 = $null
+foreach ($i in 1..3) { try { $name20 = (Api add @{ ID = 622288; Typed = 'FX 战士久留美' }).name; break } catch { Write-Host $_; Start-Sleep 3 } }
+Start-Sleep 2
+Start-Process $Setup -ArgumentList '/S' -Wait
+$v = Until 30 { $x = (Api session).version; if ($x -ne '2.0.0') { $x } }
+Check '2.0 直接装新版' ($v) $v
+$cf = (Api config).config
+Check '2.0 的设置还在' ($cf.root -eq $root -and $cf.waitHours -eq 4 -and ($cf.order -join ',') -eq 'CR,B-Global,字幕组,Baha' -and ($cf.groups -join ',') -eq '喵萌奶茶屋,LoliHouse') "$($cf.order -join ',')"
+Check '关掉的资源站仍然关着，新的站已打开' ((@($cf.sitesOff) | Sort-Object) -join ',' -eq ((@('AniBT', '蜜柑计划') | Sort-Object) -join ',') -and @((Api sites) | Where-Object on).Count -eq 9) ($cf.sitesOff -join ',')
+Check '2.0 在追的番还在' ($name20 -and (Api state).shows.name -contains $name20) $name20
+Get-Content "$data\ay-anime.log" -Encoding utf8 | Select-Object -Last 10 | Write-Host
 Stop-Process $fake -Force
 if ($failed) { exit 1 }
 exit 0

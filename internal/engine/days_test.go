@@ -73,6 +73,8 @@ func TestDays(t *testing.T) {
 		s.Shows["c"] = &Show{ID: "c", Name: "丙", Subject: bangumi.Subject{Episodes: eps("2026-11-28")}, Eps: map[string]*Ep{"4": ep(4, "2026-12-19 23:40", "2026-12-19 23:45", EpDone, SubEmbedded)}}
 		// 昨天该更新，到现在还没有。
 		s.Shows["d"] = &Show{ID: "d", Name: "丁", Subject: bangumi.Subject{Episodes: eps("2026-12-04")}, Eps: map[string]*Ep{"3": ep(3, "2026-12-18 22:00", "2026-12-18 22:05", EpDone, SubEmbedded)}}
+		// 明天才更新的，不能算进今天。
+		s.Shows["f"] = &Show{ID: "f", Name: "己", Subject: bangumi.Subject{Episodes: eps("2026-12-06")}, Eps: map[string]*Ep{"3": ep(3, "2026-12-20 23:40", "2026-12-20 23:45", EpDone, SubEmbedded)}}
 		// 缺字幕。
 		s.Shows["e"] = &Show{ID: "e", Name: "戊", Eps: map[string]*Ep{"7": ep(7, "2026-12-25 21:00", "2026-12-25 21:05", EpDone, SubWaiting)}}
 	})
@@ -89,6 +91,7 @@ func TestDays(t *testing.T) {
 		"12月25日 周五(1) 戊 07 21:00 sub false",
 		"12月25日 周五(1) 甲 12 25:30 ready false",
 		"12月25日 周五(1) 丁 04 22:00 wait false",
+		"12月20日 周日(6) 己 03 23:40 ready false",
 		"12月19日 周六(7) 丙 04 23:40 ready false",
 		"12月18日 周五(8) 丁 03 22:00 ready false",
 	}
@@ -126,5 +129,36 @@ func TestFeeds(t *testing.T) {
 	e.CheckNow("b")
 	if e.searchAge(e.show("b")) != time.Minute || e.searchAge(e.show("b")) == time.Minute {
 		t.Error("用户点了检查时应重新搜一次，且只有一次")
+	}
+}
+
+// 人在西班牙：北京早上 6 点是当地 23 点，这时还没睡，表不能提前翻到新的一天。
+func TestDaysAbroad(t *testing.T) {
+	e, at := newEngine(t, "2026-12-26 20:00")
+	cet := time.FixedZone("CET", 3600)
+	e.save(func(s *State) {
+		s.Shows["a"] = &Show{ID: "a", Name: "甲", Eps: map[string]*Ep{
+			"1": {N: 1, State: EpDone, Born: at("2026-12-25 23:00"), Sub: Sub{State: SubHard}}}}
+		s.Shows["b"] = &Show{ID: "b", Name: "乙", Eps: map[string]*Ep{
+			"2": {N: 2, State: EpDone, Born: at("2026-12-26 06:10"), Sub: Sub{State: SubHard}}}}
+	})
+	look := func(now string) string {
+		e.now = func() time.Time { return at(now).In(cet) }
+		var l []string
+		for _, d := range e.Days() {
+			for _, r := range d.Rows {
+				l = append(l, fmt.Sprintf("%d:%s@%s", d.Ago, r.Eps, r.Clock))
+			}
+		}
+		return strings.Join(l, " ")
+	}
+	for now, want := range map[string]string{
+		"2026-12-26 06:30": "0:01@23:00 0:02@30:10", // 当地 25 日 23:30
+		"2026-12-26 07:30": "0:02@06:10 1:01@23:00", // 当地 26 日 0:30
+		"2026-12-26 23:30": "0:02@06:10 1:01@23:00",
+	} {
+		if got := look(now); got != want {
+			t.Errorf("北京时间 %s：%s，应为 %s", now, got, want)
+		}
 	}
 }

@@ -109,3 +109,16 @@ func TestHub(t *testing.T) {
 		t.Error("坏的种子文件应返回空")
 	}
 }
+
+func TestLabel(t *testing.T) {
+	for u, want := range map[string]string{
+		"https://nyaa.si/?page=rss&u=varyg1001": "nyaa.si · varyg1001",
+		"https://acg.rip/user/5570.xml":         "acg.rip · 5570",
+		"https://www.example.com/rss.xml":       "example.com",
+		"https://example.com/feed/anime":        "example.com · anime",
+	} {
+		if got := Custom("", u).label(); got != want {
+			t.Errorf("%s：%s，应为 %s", u, got, want)
+		}
+	}
+}

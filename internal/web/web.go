@@ -346,8 +346,7 @@ func (s *Server) Handler() http.Handler {
 		if err != nil {
 			return nil, bad("密码太长")
 		}
-		c.PasswordHash = string(h)
-		if err := s.cfg.Set(c); err != nil {
+		if err := s.cfg.Update(func(c *config.Config) { c.PasswordHash = string(h) }); err != nil {
 			return nil, err
 		}
 		s.auth.dropAll()
@@ -617,7 +616,7 @@ func (s *Server) state() any {
 		shows = append(shows, m)
 	}
 	ev := s.eng.Events(6)
-	return map[string]any{"shows": shows, "health": s.eng.Health(), "days": s.eng.Days(), "tg": s.tg.Status(), "events": ev, "lan": s.LANURLs(), "lanOn": c.LAN,
+	return map[string]any{"shows": shows, "health": s.eng.Health(), "days": s.eng.Days(), "dayNote": dayNote(c), "tg": s.tg.Status(), "events": ev, "lan": s.LANURLs(), "lanOn": c.LAN,
 		"setup": map[string]bool{"root": c.Root != "", "password": c.PasswordHash != "", "tgKey": c.TG.APIID != 0 && c.TG.APIHash != "", "ai": s.eng.LLM().Enabled()},
 		"proxy": netx.ProxyLabel(), "version": s.Version, "host": hostname(), "web": c.Web}
 }
@@ -806,24 +805,17 @@ func (s *Server) public(r *http.Request) any {
 }
 
 // merge 把界面传来的设置合并到现有设置：机密留空表示不改。
-func (s *Server) merge(r *http.Request) (config.Config, map[string]json.RawMessage, error) {
-	old := s.cfg.Get()
-	b, err := io.ReadAll(r.Body)
-	if err != nil {
-		return old, nil, bad("内容太大")
-	}
+func merge(old config.Config, b []byte) (config.Config, error) {
 	var in struct {
 		Config    config.Config
 		Clear     []string
 		Autostart *bool
 	}
-	in.Config = s.cfg.Get()
+	in.Config = old
 	in.Config.QB.Pass, in.Config.QB.Key, in.Config.TG.APIHash, in.Config.LLM.Key = "", "", "", ""
 	if err := json.Unmarshal(b, &in); err != nil {
-		return old, nil, bad("设置格式不对：%v", err)
+		return old, bad("设置格式不对：%v", err)
 	}
-	var raw map[string]json.RawMessage
-	_ = json.Unmarshal(b, &raw)
 	c := in.Config
 	c.PasswordHash = old.PasswordHash
 	keep := func(name string, dst *config.Secret, prev config.Secret) {
@@ -847,31 +839,43 @@ func (s *Server) merge(r *http.Request) (config.Config, map[string]json.RawMessa
 		c.Root = filepath.Clean(c.Root)
 	}
 	c.TG.APIHash = config.Secret(strings.TrimSpace(string(c.TG.APIHash)))
-	return c, raw, nil
+	return c, nil
 }
 
 func (s *Server) saveConfig(w http.ResponseWriter, r *http.Request) (any, error) {
-	old := s.cfg.Get()
-	c, raw, err := s.merge(r)
+	b, err := io.ReadAll(r.Body)
+	if err != nil {
+		return nil, bad("内容太大")
+	}
+	var old, c config.Config
+	// 合并和保存之间不能插进别的修改，否则几项设置同时存时会互相覆盖。
+	err = s.cfg.Edit(func(now *config.Config) error {
+		old = *now
+		var err error
+		if c, err = merge(old, b); err != nil {
+			return err
+		}
+		if err := c.Check(); err != nil {
+			return bad("%s", err.Error())
+		}
+		if c.Root != "" && c.Root != old.Root {
+			if err := os.MkdirAll(c.Root, 0o755); err != nil {
+				return bad("无法使用这个保存位置：%v", err)
+			}
+		}
+		if c.Proxy != old.Proxy {
+			if err := netx.SetProxy(c.Proxy.Mode, c.Proxy.URL); err != nil {
+				return bad("%s", err.Error())
+			}
+		}
+		*now = c
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	if err := c.Check(); err != nil {
-		return nil, bad("%s", err.Error())
-	}
-	if c.Root != "" && c.Root != old.Root {
-		if err := os.MkdirAll(c.Root, 0o755); err != nil {
-			return nil, bad("无法使用这个保存位置：%v", err)
-		}
-	}
-	if c.Proxy != old.Proxy {
-		if err := netx.SetProxy(c.Proxy.Mode, c.Proxy.URL); err != nil {
-			return nil, bad("%s", err.Error())
-		}
-	}
-	if err := s.cfg.Set(c); err != nil {
-		return nil, err
-	}
+	var raw map[string]json.RawMessage
+	_ = json.Unmarshal(b, &raw)
 	if c.Proxy != old.Proxy {
 		go s.tg.Restart(c.TG.APIID, string(c.TG.APIHash))
 	} else if c.TG != old.TG {
@@ -899,7 +903,11 @@ func (s *Server) saveConfig(w http.ResponseWriter, r *http.Request) (any, error)
 
 // test 用界面上还没保存的设置测试连接。
 func (s *Server) test(w http.ResponseWriter, r *http.Request) (any, error) {
-	c, _, err := s.merge(r)
+	b, err := io.ReadAll(r.Body)
+	if err != nil {
+		return nil, bad("内容太大")
+	}
+	c, err := merge(s.cfg.Get(), b)
 	if err != nil {
 		return nil, err
 	}

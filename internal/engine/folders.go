@@ -170,8 +170,8 @@ func (e *Engine) settle(ctx context.Context, home string, list []*spot, owned ma
 			if p.err = os.MkdirAll(filepath.Join(home, p.leaf), 0o755); p.err == nil {
 				p.made = true
 			}
-		case !p.sure || zh.Key(n) == zh.Key(p.leaf):
-			p.use(n) // 只差空格、标点时保留用户的写法；没认准是哪部番时也不动
+		case !p.sure || zh.Key(n) == zh.Key(p.leaf) && (zh.ToSimplified(n) == n || zh.ToSimplified(p.leaf) != p.leaf):
+			p.use(n) // 只差空格、标点时保留用户的写法，繁体的改成简体；没认准是哪部番时也不动
 			p.kept = true
 		default:
 			if err := e.renameDir(ctx, filepath.Join(home, n), filepath.Join(home, p.leaf)); err != nil {

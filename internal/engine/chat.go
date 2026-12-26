@@ -901,6 +901,10 @@ func (c *Chat) Pick(id int64, item, subject int) error {
 		f := m.Found[item]
 		switch f.State {
 		case FoundSure, FoundPick, FoundSkip, FoundError, FoundTracking:
+		case FoundNone:
+			if subject != 0 {
+				return
+			}
 		default:
 			err = errors.New("现在不能更改这一部")
 			return

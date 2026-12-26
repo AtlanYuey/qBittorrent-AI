@@ -56,7 +56,7 @@ func (s *Server) sites() []siteRow {
 				r.Text += fmt.Sprintf("，最新 %d 条", v.Count)
 			}
 		default:
-			r.Text = "还没有读过"
+			r.Text = "等下一轮读取"
 		}
 		out = append(out, r)
 	}
@@ -173,4 +173,16 @@ func (s *Server) after(old, c config.Config) {
 		old.WaitHours != c.WaitHours || old.Upgrade != c.Upgrade || old.QB != c.QB || old.Root != c.Root || old.Subtitle.Enabled != c.Subtitle.Enabled || old.TG != c.TG:
 		s.eng.Recheck("")
 	}
+}
+
+// dayNote 说明更新表按什么算一天。
+func dayNote(c config.Config) string {
+	zone := map[string]string{"cst": "北京时间", "jst": "日本时间", "local": "主端当地时间"}[c.DayZone]
+	if zone == "" {
+		zone = "北京时间"
+	}
+	if c.DayEnd == 24 {
+		return zone + "，每天零点换日"
+	}
+	return fmt.Sprintf("%s，每天 %d:00 换日，25:30 就是凌晨 1:30", zone, c.DayEnd-24)
 }

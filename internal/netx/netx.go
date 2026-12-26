@@ -234,7 +234,17 @@ func Friendly(host string, err error) error {
 	if errors.As(err, &ue) {
 		err = ue.Err // 去掉冗长的地址
 	}
-	if s := err.Error(); len(s) > 120 {
+	var de *net.DNSError
+	if errors.As(err, &de) {
+		return fmt.Errorf("找不到 %s，可能是网络断了，或者需要代理", host)
+	}
+	if s := err.Error(); strings.Contains(s, "refused") {
+		return fmt.Errorf("%s 拒绝了连接", host)
+	} else if strings.Contains(s, "reset by peer") || strings.Contains(s, "forcibly closed") || s == "EOF" || strings.HasSuffix(s, "unexpected EOF") {
+		return fmt.Errorf("和 %s 的连接被中断，可能需要代理", host)
+	} else if strings.Contains(s, "certificate") {
+		return fmt.Errorf("%s 的安全证书有问题", host)
+	} else if len(s) > 120 {
 		err = errors.New(strings.ToValidUTF8(s[:120], "") + "…")
 	}
 	return fmt.Errorf("连接 %s 失败：%w", host, err)

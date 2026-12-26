@@ -12,6 +12,7 @@ import (
 
 	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
 	"github.com/AtlanYuey/qBittorrent-AI/internal/engine"
+	"github.com/AtlanYuey/qBittorrent-AI/internal/source"
 	"github.com/AtlanYuey/qBittorrent-AI/internal/tg"
 )
 
@@ -71,8 +72,11 @@ func TestDemo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// 真的去读各个资源站，但不拿结果去下载。
+	e.Latest = func(ctx context.Context, l []source.Site) []source.Item { e.Hub.Latest(ctx, l); return nil }
+	e.Fetch = func(context.Context, source.Query, []source.Site) ([]source.Item, map[string]error) { return nil, nil }
 	s := New(dir, cfg, e, tg.New(dir))
-	s.Version = "2.0.0"
+	s.Version = "2.1.0"
 	auto := true
 	s.Autostart = func(v *bool) bool {
 		if v != nil {

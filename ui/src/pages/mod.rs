@@ -11,6 +11,7 @@ use crate::{col, row, stack};
 
 pub mod ai;
 pub mod chat;
+pub mod days;
 pub mod events;
 pub mod guide;
 pub mod settings;
@@ -171,9 +172,10 @@ fn shell(a: &mut App) -> El {
     };
     let at = match page {
         Page::Chat => 0,
-        Page::Shows | Page::Show => 1,
-        Page::Events => 2,
-        Page::Settings => 3,
+        Page::Days => 1,
+        Page::Shows | Page::Show => 2,
+        Page::Events => 3,
+        Page::Settings => 4,
     };
     let mark = pill(a, "nav", at, 34., 32., (12., 4.));
     let shows = s.l("shows");
@@ -190,6 +192,7 @@ fn shell(a: &mut App) -> El {
         row![chat::logo(20.), text(NAME).px(13.).semi().lines(1)].gap(10.).h(BAR).trbl(0., 0., 0., 21.).grab(),
         stack![col![
             nav(Icon::Chat, "对话", Page::Chat, String::new()),
+            nav(Icon::Days, "更新表", Page::Days, String::new()),
             nav(Icon::Shows, "在追", Page::Shows, if shows.is_empty() { String::new() } else { shows.len().to_string() }),
             nav(Icon::Pulse, "动态", Page::Events, if down > 0 { format!("↓ {down}") } else { String::new() }),
             nav(Icon::Gear, "设置", Page::Settings, String::new()),
@@ -199,6 +202,7 @@ fn shell(a: &mut App) -> El {
     ].w(224.).bg(t.side);
     let main = match page {
         Page::Chat => chat::view(a),
+        Page::Days => days::view(a),
         Page::Shows => shows::list(a),
         Page::Show => shows::detail(a),
         Page::Events => events::view(a),

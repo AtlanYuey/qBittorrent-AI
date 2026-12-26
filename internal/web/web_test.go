@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -148,6 +149,24 @@ func TestConfigSecrets(t *testing.T) {
 	}
 	if r := do(call{method: "GET", path: "/api/image?u=http://127.0.0.1:1/x", from: local, host: lhost}); r.StatusCode != 400 {
 		t.Error("图片接口只能访问 Bangumi")
+	}
+}
+
+// 几项设置同时存，一项都不能丢。
+func TestConfigTogether(t *testing.T) {
+	s, do := setup(t)
+	var wg sync.WaitGroup
+	for _, b := range []string{`{"rippers":["A","B"]}`, `{"rippersNew":["C"]}`, `{"waitHours":9}`, `{"dayEnd":26}`, `{"groups":["D"]}`, `{"seedDays":3}`} {
+		wg.Go(func() {
+			if r := do(call{method: "POST", path: "/api/config", body: `{"config":` + b + `}`, from: local, host: lhost}); r.StatusCode != 200 {
+				t.Error(b, r.Status)
+			}
+		})
+	}
+	wg.Wait()
+	c := s.cfg.Get()
+	if len(c.Rippers) != 2 || len(c.RippersNew) != 1 || c.WaitHours != 9 || c.DayEnd != 26 || len(c.Groups) != 1 || c.SeedDays != 3 {
+		t.Errorf("有设置丢了：%+v", c)
 	}
 }
 

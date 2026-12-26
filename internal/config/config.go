@@ -270,10 +270,17 @@ func (c Config) copy() Config {
 
 // Update 在现有设置上改几项。
 func (s *Store) Update(f func(*Config)) error {
+	return s.Edit(func(c *Config) error { f(c); return nil })
+}
+
+// Edit 同 Update，f 返回错误时什么都不改。期间其他修改会排队，f 里不能再用 s。
+func (s *Store) Edit(f func(*Config) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.c.copy()
-	f(&c)
+	if err := f(&c); err != nil {
+		return err
+	}
 	return s.set(c)
 }
 

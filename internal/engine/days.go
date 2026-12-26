@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"time"
 )
@@ -56,7 +57,12 @@ func (e *Engine) Days() []Day {
 	c, now := e.cfg.Get(), e.now()
 	loc := c.Zone()
 	today, _ := DayOf(now, c.DayEnd, loc)
-	ago := func(day time.Time) int { return int(today.Sub(day).Hours()+12) / 24 }
+	// 北京早上 6 点时西班牙才 23 点，等当地也过了零点再翻到新的一天。
+	y, m, dd := now.Date()
+	if here := time.Date(y, m, dd, 0, 0, 0, 0, loc); here.Before(today) {
+		today = here
+	}
+	ago := func(day time.Time) int { return int(math.Round(today.Sub(day).Hours() / 24)) }
 	days := map[int]*Day{}
 	at := func(n int) *Day {
 		if days[n] == nil {
@@ -86,8 +92,13 @@ func (e *Engine) Days() []Day {
 				}
 				day, clock := DayOf(t, c.DayEnd, loc)
 				n := ago(day)
-				if n < 0 || n >= dayBack {
+				if n >= dayBack {
 					continue
+				}
+				if n < 0 { // 还没翻页时出的，先放在今天，钟点接着往上数
+					h, m := 0, 0
+					_, _ = fmt.Sscanf(clock, "%d:%d", &h, &m)
+					n, clock = 0, fmt.Sprintf("%02d:%02d", h-24*n, m)
 				}
 				r := DayRow{State: "ready", At: t, Clock: clock, Late: late, Progress: x.Progress, Note: x.Note}
 				switch {
@@ -128,16 +139,17 @@ func (e *Engine) Days() []Day {
 				if x := sh.Eps[EpKey(p.Ep)]; p.Ep < sh.From || x != nil && x.State != EpWaiting && x.State != "" {
 					continue
 				}
-				var when time.Time
+				var when, due time.Time
 				clock := ""
 				if last != nil && p.Ep == last.N+1 {
 					t := last.Born
 					if t.IsZero() {
 						t = born(last.Published, last.Added)
 					}
-					when, clock = DayOf(t.AddDate(0, 0, 7), c.DayEnd, loc)
+					due = t.AddDate(0, 0, 7)
+					when, clock = DayOf(due, c.DayEnd, loc)
 					if a, err := time.ParseInLocation("2006-01-02", p.AirDate, loc); err == nil && a.Sub(when).Abs() > 36*time.Hour {
-						when, clock = a, "" // 停播、改档时以公布的日期为准
+						when, clock, due = a, "", time.Time{} // 停播、改档时以公布的日期为准
 					}
 				} else if a, err := time.ParseInLocation("2006-01-02", p.AirDate, loc); err == nil {
 					when = a
@@ -150,7 +162,9 @@ func (e *Engine) Days() []Day {
 				}
 				r := base
 				r.State, r.N, r.Eps, r.Clock, r.At = "soon", []float64{p.Ep}, EpLabel(p.Ep), clock, when
-				if x := sh.Eps[EpKey(p.Ep)]; x != nil && x.Note != "" {
+				if n == 0 && now.Before(due.Add(30*time.Minute)) {
+					// 还没到平常更新的时间
+				} else if x := sh.Eps[EpKey(p.Ep)]; x != nil && x.Note != "" {
 					r.State, r.Note = "wait", x.Note
 				} else if n > 0 {
 					r.State = "wait"

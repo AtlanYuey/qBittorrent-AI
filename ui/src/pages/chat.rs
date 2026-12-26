@@ -178,6 +178,7 @@ fn reply(a: &mut App, m: &Value) -> El {
         "look" => "正在看图…",
         "think" => "正在想…",
         "search" => "正在查找番剧资料…",
+        "folder" => "正在整理文件夹…",
         "write" if s.is_empty() => "正在回答…",
         _ => "",
     };
@@ -303,6 +304,8 @@ fn found_row(a: &mut App, id: i64, i: usize, f: &Value) -> El {
         "search" | "adding" => row![spin(16., t.accent)],
         "sure" => row![more, tool(&t, Icon::Close, "不要这部").on(move |a| choose(a, 0)), main_btn(&t, "开始追").on(move |a| a.act("/api/chat/add", json!({"ID": id, "Items": [i]}), ""))],
         "added" | "tracking" => row![more, icon(Icon::Check, 15., t.good), text(if state == "added" { "已开始追" } else { "本来就在追" }).px(13.).color(t.good).lines(1), tool(&t, Icon::Right, "查看").on(move |a| a.open_show(&show))],
+        "skip" if first == 0 => row![],
+        "none" => row![tool(&t, Icon::Close, "不要这部").on(move |a| choose(a, 0))],
         "skip" => row![link(&t, "放回来", move |a| choose(a, if pick > 0 { pick } else { first }))],
         "error" if first > 0 => row![btn(&t, "再试").on(move |a| choose(a, if pick > 0 { pick } else { first }))],
         "pick" => row![tool(&t, Icon::Close, "都不是").on(move |a| choose(a, 0))],
@@ -310,9 +313,10 @@ fn found_row(a: &mut App, id: i64, i: usize, f: &Value) -> El {
     }.gap(6.);
     let c = if state == "error" { t.bad } else { t.soft };
     let extra = (["tracking", "added", "sure"].contains(&state) && !note.is_empty()).then(|| dim(&t, note).lines(2));
+    let folder = (!f.s("folder").is_empty() && state != "skip").then(|| row![icon(Icon::Folder, 13., t.faint), text(f.s("folder")).px(12.).color(t.faint).lines(1).grow()].gap(5.).tip(f.s("dir")));
     let top = row![
         cover(&t, sub.map_or("", |c| c.s("image")), 38., 54., 5.),
-        col![text(title).semi().lines(1).color(if off { t.faint } else { t.text }), text(line).px(12.5).color(c).lines(2), extra].gap(1.).grow(),
+        col![text(title).semi().lines(1).color(if off { t.faint } else { t.text }), text(line).px(12.5).color(c).lines(2), extra, folder].gap(1.).grow(),
         ctl
     ].gap(12.).alpha(if off { 0.55 } else { 1. });
     let grid = (state == "pick").then(|| {

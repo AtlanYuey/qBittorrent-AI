@@ -39,11 +39,14 @@ jobs:
         with:
           name: AY-Anime-Setup
           path: dist/AY-Anime-Setup-*.exe
-      - name: 准备测试用的 1.0 安装包和假 AI
+      - name: 准备测试用的旧版安装包和假 AI
         run: |
           git worktree add old 627d903
           (cd old && mkdir -p dist && ./build.sh 1.0.0)
           mkdir -p tools-out && mv old/dist/ZhuiFan-Setup-1.0.0.exe tools-out/
+          git worktree add old2 e58241c
+          mkdir -p old2/dist && cp dist/AtlanYuey-*.zip old2/dist/ && ln -s "$PWD/ui/target" old2/ui/target
+          (cd old2 && ./build.sh) && cp old2/dist/AY-Anime-Setup-2.0.0.exe tools-out/
           GOOS=windows CGO_ENABLED=0 go build -o tools-out/fakeai.exe ./tools/fakeai
       - uses: actions/upload-artifact@v7
         with:
@@ -61,7 +64,7 @@ jobs:
           path: got
       - name: 升级、界面、互联、卸载
         shell: pwsh
-        run: ./installer/test.ps1 -Setup (Get-Item got/AY-Anime-Setup/*.exe) -OldSetup got/test-tools/ZhuiFan-Setup-1.0.0.exe -FakeAI got/test-tools/fakeai.exe
+        run: ./installer/test.ps1 -Setup (Get-Item got/AY-Anime-Setup/*.exe) -OldSetup got/test-tools/ZhuiFan-Setup-1.0.0.exe -Setup20 got/test-tools/AY-Anime-Setup-2.0.0.exe -FakeAI got/test-tools/fakeai.exe
       - name: 上传截图和日志
         if: always()
         uses: actions/upload-artifact@v7

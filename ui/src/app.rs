@@ -24,6 +24,7 @@ pub enum Page {
     Chat,
     Shows,
     Show,
+    Days,
     Events,
     Settings,
 }
@@ -135,6 +136,8 @@ pub struct App {
     pub notes: HashMap<String, Result<String, String>>, // 各处测试按钮的结果
     pub ai: Ai,
     pub cmp: Compare,
+    saves: std::collections::VecDeque<(Value, String)>, // 还没存完的设置
+    config_no: u32,
     pub marked: Vec<String>, // 勾选要对比的字幕来源
     pub step: usize,         // 引导走到第几步
     pub guide: bool,         // 正在引导
@@ -189,6 +192,8 @@ impl App {
             ai: Ai::default(),
             cmp: Compare::default(),
             marked: vec![],
+            saves: Default::default(),
+            config_no: 0,
             step: 0,
             guide: prefs.role.is_empty(),
             found: vec![],
@@ -361,8 +366,14 @@ impl App {
         });
     }
     pub fn load_config(&mut self) {
-        self.call("config", "/api/config", None, |a, r| {
-            if let Ok(v) = r {
+        // 只认最后一次请求的结果；还有没存完的设置时，主端给的还是旧的，存完会再读一次。
+        self.config_no += 1;
+        let no = self.config_no;
+        self.call("", "/api/config", None, move |a, r| {
+            if let Ok(v) = r
+                && no == a.config_no
+                && a.saves.is_empty()
+            {
                 a.config = Rc::new(v);
             }
         });
@@ -531,15 +542,32 @@ impl App {
     }
     /// 改一项设置，立刻生效。
     pub fn save(&mut self, path: &str, v: Value) {
-        let mut c = Value::Null;
-        put(&mut c, path, v.clone());
-        let mut now = (*self.config).clone();
-        put(&mut now, &format!("config.{path}"), v);
-        self.config = Rc::new(now);
-        self.save_raw(json!({"config": c}), path.to_string());
+        self.save_all(vec![(path, v)]);
     }
+    /// 几项设置一起改。
+    pub fn save_all(&mut self, l: Vec<(&str, Value)>) {
+        let mut c = Value::Null;
+        let mut now = (*self.config).clone();
+        let path = l.first().map_or("", |x| x.0).to_string();
+        for (p, v) in l {
+            put(&mut c, p, v.clone());
+            put(&mut now, &format!("config.{p}"), v);
+        }
+        self.config = Rc::new(now);
+        self.save_raw(json!({"config": c}), path);
+    }
+    /// 按先后顺序一个一个存，后改的不会被先改的盖掉。
     pub fn save_raw(&mut self, body: Value, path: String) {
+        self.saves.push_back((body, path));
+        if self.saves.len() == 1 {
+            self.save_next();
+        }
+    }
+    fn save_next(&mut self) {
+        let Some((body, path)) = self.saves.front().cloned() else { return };
         self.call("", "/api/config", Some(body), move |a, r| {
+            a.saves.pop_front();
+            a.save_next();
             match r {
                 Ok(_) => {
                     let keys: Vec<String> = a.ui.edits.keys().filter(|k| k.split_once(':').is_some_and(|(_, p)| p == path)).cloned().collect();
@@ -879,9 +907,9 @@ impl App {
         if m.ctrl && k == Key::Char('v') {
             return self.paste();
         }
-        if m.ctrl && !self.guide && let Key::Char(d @ '1'..='4') = k {
+        if m.ctrl && !self.guide && let Key::Char(d @ '1'..='5') = k {
             self.sheets.clear();
-            return self.go([Page::Chat, Page::Shows, Page::Events, Page::Settings][d as usize - '1' as usize]);
+            return self.go([Page::Chat, Page::Days, Page::Shows, Page::Events, Page::Settings][d as usize - '1' as usize]);
         }
         let Some(key) = self.ui.focus.clone() else {
             let d = match k {
