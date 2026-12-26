@@ -46,7 +46,7 @@ $env:QB_A = '127.0.0.1:18080'; $env:QB_B = '127.0.0.1:18081'; $env:QB_PORT_B = '
 $env:QB_URL = '127.0.0.1:18080'; $env:QB_PASS = 'testpass'; $env:QB_DIR = "$PWD\e2e\a\dl"
 go test -count=1 -v ./internal/qbit
 $a = $LASTEXITCODE
-go test -count=3 -v -run EndToEnd ./internal/engine
+go test -count=3 -v -run 'EndToEnd|RenameWithQB' ./internal/engine
 $b = $LASTEXITCODE
 Stop-Process -Name qbittorrent -Force
 Start-Sleep 2
