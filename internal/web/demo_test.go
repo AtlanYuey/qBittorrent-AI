@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AtlanYuey/qBittorrent-AI/internal/chatgpt/fakegpt"
 	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
 	"github.com/AtlanYuey/qBittorrent-AI/internal/engine"
 	"github.com/AtlanYuey/qBittorrent-AI/internal/source"
@@ -72,11 +73,18 @@ func TestDemo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	gpt := fakegpt.New()
+	defer gpt.Close()
+	gpt.Full = "gpt-6.2-luna"
+	gpt.Answer = func(string, string, string) string {
+		return `{"reply":"《FX 战士久留美》目前播到第 12 集，已经全部下好，字幕也配齐了。","actions":[]}`
+	}
+	e.GPT.Issuer, e.GPT.API = gpt.URL, gpt.URL+"/v1"
 	// 真的去读各个资源站，但不拿结果去下载。
 	e.Latest = func(ctx context.Context, l []source.Site) []source.Item { e.Hub.Latest(ctx, l); return nil }
 	e.Fetch = func(context.Context, source.Query, []source.Site) ([]source.Item, map[string]error) { return nil, nil }
 	s := New(dir, cfg, e, tg.New(dir))
-	s.Version = "2.2.0"
+	s.Version = "2.3.0"
 	auto := true
 	s.Autostart = func(v *bool) bool {
 		if v != nil {

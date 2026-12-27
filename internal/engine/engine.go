@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/AtlanYuey/qBittorrent-AI/internal/bangumi"
+	"github.com/AtlanYuey/qBittorrent-AI/internal/chatgpt"
 	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
 	"github.com/AtlanYuey/qBittorrent-AI/internal/llm"
 	"github.com/AtlanYuey/qBittorrent-AI/internal/netx"
@@ -56,7 +57,8 @@ type Engine struct {
 	StartQB func() bool
 	// Fetch 查询资源站，测试时可替换。
 	Hub    *source.Hub
-	AI     *llm.Health // 每个 AI 的近况
+	AI     *llm.Health      // 每个 AI 的近况
+	GPT    *chatgpt.Manager // 用 ChatGPT 账号登录
 	Fetch  func(context.Context, source.Query, []source.Site) ([]source.Item, map[string]error)
 	Latest func(context.Context, []source.Site) []source.Item
 
@@ -93,6 +95,8 @@ func New(dir string, cfg *config.Store, t Telegram) (*Engine, error) {
 	e.AI.Broken = func(name, why string) {
 		e.Log("warn", "", "%s：%s。请到“设置 → AI”里处理，这段时间先用后面的 AI", name, why)
 	}
+	e.GPT = chatgpt.New(cfg)
+	e.GPT.Changed = e.changed
 	e.Chat = openChat(dir, e)
 	return e, nil
 }
@@ -205,6 +209,7 @@ func (e *Engine) Run(ctx context.Context) {
 		}()
 	}
 	go e.missingDirs(ctx)
+	go e.GPT.Keep(ctx)
 	loop(20*time.Second, e.wakeFeed, e.feeds)
 	loop(20*time.Second, e.wake, e.checkDue)
 	loop(8*time.Second, nil, e.Monitor)
@@ -872,7 +877,12 @@ func (e *Engine) LLM() llm.Group {
 		if same[n] > 1 { // 同一家接了好几个模型
 			n += " " + a.Model
 		}
-		g.List = append(g.List, llm.Client{ID: a.ID, Name: n, Kind: a.Kind, BaseURL: a.BaseURL, Key: string(a.Key), Model: a.Model, Vision: a.Vision})
+		x := llm.Client{Kind: a.Kind, BaseURL: a.BaseURL, Key: string(a.Key), Model: a.Model}
+		if a.Kind == llm.ChatGPT.Kind {
+			x = e.GPT.Client(a.Account, a.Model)
+		}
+		x.ID, x.Name, x.Vision = a.ID, n, a.Vision
+		g.List = append(g.List, x)
 	}
 	return g
 }

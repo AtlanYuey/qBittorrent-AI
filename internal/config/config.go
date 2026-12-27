@@ -134,6 +134,9 @@ type Config struct {
 	AIs    []AI `json:"ais"`    // 接入的 AI，从上往下用
 	AIWait int  `json:"aiWait"` // 多少秒没反应就换下一个，看图时翻倍
 
+	Accounts []Account `json:"accounts,omitempty"` // 登录过的 ChatGPT 账号
+	AIHost   string    `json:"aiHost,omitempty"`   // 登录 ChatGPT 时代表这台主端的随机编号
+
 	Proxy struct {
 		Mode string `json:"mode"` // system、none、custom
 		URL  string `json:"url"`
@@ -149,11 +152,25 @@ type Config struct {
 type AI struct {
 	ID       string `json:"id"`
 	Provider string `json:"provider"` // 服务商编号，见 llm.Providers
-	Kind     string `json:"kind"`     // claude、openai
+	Kind     string `json:"kind"`     // claude、openai、chatgpt
 	BaseURL  string `json:"baseUrl"`
 	Key      Secret `json:"key"`
 	Model    string `json:"model"`
 	Vision   bool   `json:"vision"` // 这个模型能看图
+
+	Account string `json:"account,omitempty"` // 用 ChatGPT 账号登录时是哪一个，对应 Account.Client
+}
+
+// Account 是一个登录过的 ChatGPT 账号。退出登录后只清掉令牌，下次登录还用同一个 Client。
+type Account struct {
+	Client  string    `json:"client"` // OpenAI 发给这个账号的编号（client_id）
+	Sub     string    `json:"sub"`
+	Email   string    `json:"email"`
+	Plan    bool      `json:"plan"` // 用户同意了使用 ChatGPT 套餐
+	Access  Secret    `json:"access"`
+	Refresh Secret    `json:"refresh"`
+	Expires time.Time `json:"expires"` // Access 到什么时候
+	Renewed time.Time `json:"renewed"` // 上次换新令牌的时间
 }
 
 // Default 返回默认设置。
@@ -280,7 +297,7 @@ func (s *Store) Get() Config {
 
 func (c Config) copy() Config {
 	c.Order, c.Rippers, c.Groups, c.Block = slices.Clone(c.Order), slices.Clone(c.Rippers), slices.Clone(c.Groups), slices.Clone(c.Block)
-	c.RippersNew, c.AIs = slices.Clone(c.RippersNew), slices.Clone(c.AIs)
+	c.RippersNew, c.AIs, c.Accounts = slices.Clone(c.RippersNew), slices.Clone(c.AIs), slices.Clone(c.Accounts)
 	c.SitesOff, c.Feeds, c.Subtitle.Channels = slices.Clone(c.SitesOff), slices.Clone(c.Feeds), slices.Clone(c.Subtitle.Channels)
 	return c
 }

@@ -305,6 +305,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	s.chatRoutes(api)
 	s.aiRoutes(api)
+	s.chatgptRoutes(mux, api)
 	s.subRoutes(api)
 	s.siteRoutes(api)
 	api("POST /api/login", true, func(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -615,7 +616,7 @@ func (s *Server) state() any {
 		shows = append(shows, m)
 	}
 	ev := s.eng.Events(6)
-	return map[string]any{"shows": shows, "health": s.eng.Health(), "days": s.eng.Days(), "dayNote": dayNote(c), "ais": s.ais(), "tg": s.tg.Status(), "events": ev, "lan": s.LANURLs(), "lanOn": c.LAN,
+	return map[string]any{"shows": shows, "health": s.eng.Health(), "days": s.eng.Days(), "dayNote": dayNote(c), "ais": s.ais(), "accounts": s.accounts(), "tg": s.tg.Status(), "events": ev, "lan": s.LANURLs(), "lanOn": c.LAN,
 		"setup": map[string]bool{"root": c.Root != "", "password": c.PasswordHash != "", "tgKey": c.TG.APIID != 0 && c.TG.APIHash != "", "ai": s.eng.LLM().Enabled()},
 		"proxy": netx.ProxyLabel(), "version": s.Version, "host": hostname(), "web": c.Web}
 }
@@ -788,6 +789,7 @@ func (s *Server) public(r *http.Request) any {
 	c := s.cfg.Get()
 	has := map[string]bool{"qbPass": c.QB.Pass != "", "qbKey": c.QB.Key != "", "tgHash": c.TG.APIHash != "", "password": c.PasswordHash != ""}
 	c.QB.Pass, c.QB.Key, c.TG.APIHash, c.PasswordHash, c.AIs = "", "", "", "", nil // AI 见 state 里的 ais
+	c.Accounts, c.AIHost = nil, ""
 	m := map[string]any{"config": c, "has": has, "sites": s.sites(), "defaultLook": ass.DefaultLook(), "tg": s.tg.Status(), "lan": s.LANURLs(), "proxyNow": netx.ProxyLabel()}
 	if fontPath() != "" {
 		m["font"] = FontName
@@ -827,7 +829,7 @@ func merge(old config.Config, b []byte) (config.Config, error) {
 	keep("qbPass", &c.QB.Pass, old.QB.Pass)
 	keep("qbKey", &c.QB.Key, old.QB.Key)
 	keep("tgHash", &c.TG.APIHash, old.TG.APIHash)
-	c.AIs = old.AIs // AI 只在 /api/ai 里改
+	c.AIs, c.Accounts, c.AIHost = old.AIs, old.Accounts, old.AIHost // AI 只在 /api/ai 里改
 	c.QB.URL = strings.TrimSpace(c.QB.URL)
 	c.Root = strings.TrimSpace(c.Root)
 	if c.Root != "" {

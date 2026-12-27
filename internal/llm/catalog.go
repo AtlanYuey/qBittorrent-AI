@@ -64,8 +64,14 @@ func Providers() []Provider {
 	return l
 }
 
+// ChatGPT 是用 ChatGPT 账号登录、使用会员额度的方式，不在按密钥接入的目录里。
+var ChatGPT = Provider{ID: "chatgpt", Name: "ChatGPT", Kind: "chatgpt"}
+
 // Find 按编号找服务商。
 func Find(id string) (Provider, bool) {
+	if id == ChatGPT.ID {
+		return ChatGPT, true
+	}
 	for _, p := range catalog() {
 		if p.ID == id {
 			return p, true

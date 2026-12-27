@@ -27,6 +27,9 @@ type Client struct {
 	Kind, BaseURL, Key, Model string
 	Vision                    bool // 能不能看图
 	quick                     bool // 后面还有别的可换，出错时不在原地重试
+
+	// Token 给出登录 ChatGPT 账号得到的令牌。old 是刚被拒绝的那个，要换新的；平时为空。
+	Token func(ctx context.Context, old string) (string, error)
 }
 
 // Turn 是对话里的一句。Images 是 JPEG 数据。
@@ -69,6 +72,8 @@ func (c Client) Talk(ctx context.Context, system string, turns []Turn, schema ma
 		return c.claude(ctx, system, turns, schema, onText)
 	case "openai":
 		return c.openai(ctx, system, turns, schema, onText)
+	case "chatgpt":
+		return c.chatgpt(ctx, system, turns, schema, onText)
 	}
 	return "", errors.New("还没有配置 AI")
 }
@@ -186,6 +191,15 @@ func (c Client) claude(ctx context.Context, system string, turns []Turn, schema 
 
 var reThink = regexp.MustCompile(`(?s)<think>.*?(</think>|$)`)
 
+// ask 在提示词里写明要的 JSON 格式。
+func ask(system string, schema map[string]any) string {
+	if schema == nil {
+		return system
+	}
+	b, _ := json.Marshal(schema)
+	return system + "\n只输出一个 JSON 对象，不要写其他内容，符合这个 JSON Schema：" + string(b)
+}
+
 // openai 兼容绝大多数服务商采用的同一种格式。
 func (c Client) openai(ctx context.Context, system string, turns []Turn, schema map[string]any, onText func(string)) (string, error) {
 	base := strings.TrimRight(c.BaseURL, "/")
@@ -195,10 +209,7 @@ func (c Client) openai(ctx context.Context, system string, turns []Turn, schema 
 	if c.Model == "" {
 		return "", errors.New("还没有选 AI 模型")
 	}
-	if schema != nil {
-		sb, _ := json.Marshal(schema)
-		system += "\n只输出一个 JSON 对象，不要写其他内容，符合这个 JSON Schema：" + string(sb)
-	}
+	system = ask(system, schema)
 	msgs := []map[string]any{{"role": "system", "content": system}}
 	for _, t := range turns {
 		role := "assistant"

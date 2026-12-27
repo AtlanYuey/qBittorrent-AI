@@ -363,13 +363,13 @@ fn composer(a: &mut App) -> El {
     let focus = a.ui.focus.as_deref() == Some("say");
     let b = a.ui.ease("say-ring", focus as i32 as f32);
     let edge = t.line.mix(t.accent.a(0.75), b);
-    col![(!pics.is_empty()).then(|| row![pics].gap(8.).wrap().trbl(6., 6., 4., 6.)), line].gap(2.).pad(6.).r(22.).bg(t.card).line(edge).shade(7.).max_w(WIDE).own(At::Center).grow().trbl_outer()
-}
-
-impl El {
-    fn trbl_outer(self) -> El {
-        col![self].trbl(4., 24., 18., 24.)
-    }
+    // OpenAI 要求用到 ChatGPT 套餐时在输入框旁边说明。
+    let plan = a.state.l("ais").iter().any(|x| x.b("now") && !x.s("account").is_empty()).then(|| {
+        row![solid(Icon::ChatGpt, 12., t.faint), text("正在使用 ChatGPT 套餐").px(12.).color(t.faint).lines(1), link(&t, "管理用量", |_| os::open(super::ai::USAGE)).px(12.)].gap(6.).middle().trbl(0., 0., 10., 0.)
+    });
+    let has = plan.is_some();
+    let bar = col![(!pics.is_empty()).then(|| row![pics].gap(8.).wrap().trbl(6., 6., 4., 6.)), line].gap(2.).pad(6.).r(22.).bg(t.card).line(edge).shade(7.).max_w(WIDE).own(At::Center).grow();
+    col![col![bar].trbl(4., 24., if has { 8. } else { 18. }, 24.), plan]
 }
 
 /// 给其他 AI 用的范本：复制过去，再把回答粘贴回来。

@@ -196,6 +196,10 @@ Check '关掉的资源站仍然关着，新的站已打开' ((@($cf.sitesOff) | 
 Check '2.0 在追的番还在' ($name20 -and (Api state).shows.name -contains $name20) $name20
 $t = Api test/ai @{}
 Check '2.0 接入的 AI 还能用' ((Api state).ais.model -eq 'demo-chat-pro' -and $t.count -eq 1 -and @($t.bad).Count -eq 0) "$((Api state).ais.model) $($t.bad)"
+$g = Api ai/chatgpt/start @{}
+Check '能发起 ChatGPT 登录' ($g.url -like 'https://auth.openai.com/api/accounts/authorize?*redirect_uri=http%3A%2F%2F127.0.0.1%3A*%2Fauth%2Fcallback*' -and $g.login) ''
+$w = Invoke-WebRequest "http://127.0.0.1:$((Core).port)/auth/callback?state=x&code=y" -UseBasicParsing -TimeoutSec 20
+Check '来路不明的登录结果不接受' ($w.StatusCode -eq 200 -and $w.Content -like '*没有登录成功*' -and @((Api state).accounts).Count -eq 0) ''
 Get-Content "$data\ay-anime.log" -Encoding utf8 | Select-Object -Last 10 | Write-Host
 Stop-Process $fake -Force
 if ($failed) { exit 1 }

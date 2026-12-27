@@ -1,6 +1,6 @@
 [package]
 name = "ay-anime"
-version = "2.2.0"
+version = "2.3.0"
 edition = "2024"
 publish = false
 description = "AY-Anime 的原生界面"

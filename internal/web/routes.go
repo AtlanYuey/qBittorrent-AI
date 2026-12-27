@@ -102,12 +102,21 @@ func (s *Server) aiRoutes(api register) {
 	type input struct {
 		ID                         string // 要改的是哪一个，空的是新加一个
 		Provider, Key, Base, Model string
+		Account                    string // 用 ChatGPT 账号登录时是哪一个
 		Vision                     bool
 	}
 	// 没有重新填密钥时，只有服务商和地址都没变才沿用保存过的，免得把密钥发给别的服务。
 	resolve := func(in *input) (llm.Provider, error) {
 		in.Key, in.Base = strings.TrimSpace(in.Key), strings.TrimSpace(in.Base)
 		p, ok := llm.Find(in.Provider)
+		if p.Kind == llm.ChatGPT.Kind {
+			in.Key, in.Base = "", ""
+			if !slices.ContainsFunc(s.cfg.Get().Accounts, func(a config.Account) bool { return a.Client == in.Account && in.Account != "" }) {
+				return p, bad("请先登录 ChatGPT 账号")
+			}
+			return p, nil
+		}
+		in.Account = ""
 		if in.Provider == "custom" {
 			p, ok = llm.Provider{ID: "custom", Name: "自定义接口", Kind: "openai", Base: in.Base}, true
 			if !strings.HasPrefix(in.Base, "http://") && !strings.HasPrefix(in.Base, "https://") {
@@ -156,7 +165,12 @@ func (s *Server) aiRoutes(api register) {
 		if err != nil {
 			return nil, err
 		}
-		l, err := llm.List(r.Context(), p, in.Base, in.Key)
+		var l []llm.Model
+		if in.Account != "" {
+			l, err = s.eng.GPT.Client(in.Account, "").PlanModels(r.Context())
+		} else {
+			l, err = llm.List(r.Context(), p, in.Base, in.Key)
+		}
 		if err != nil {
 			return nil, bad("%s", err.Error())
 		}
@@ -174,11 +188,11 @@ func (s *Server) aiRoutes(api register) {
 		if in.Model == "" {
 			return nil, bad("请选一个模型")
 		}
-		ai := config.AI{ID: in.ID, Provider: p.ID, Kind: p.Kind, BaseURL: in.Base, Key: config.Secret(in.Key), Model: in.Model, Vision: in.Vision}
+		ai := config.AI{ID: in.ID, Provider: p.ID, Kind: p.Kind, BaseURL: in.Base, Key: config.Secret(in.Key), Model: in.Model, Vision: in.Vision, Account: in.Account}
 		twin := func(l []config.AI) bool {
 			return slices.ContainsFunc(l, func(x config.AI) bool {
 				id, _ := llm.Label(x.Provider, x.Kind, x.BaseURL)
-				return x.ID != ai.ID && id == ai.Provider && x.BaseURL == ai.BaseURL && x.Model == ai.Model && x.Key == ai.Key
+				return x.ID != ai.ID && id == ai.Provider && x.BaseURL == ai.BaseURL && x.Model == ai.Model && x.Key == ai.Key && x.Account == ai.Account
 			})
 		}
 		if twin(s.cfg.Get().AIs) {
@@ -187,16 +201,19 @@ func (s *Server) aiRoutes(api register) {
 		ctx, cancel := context.WithTimeout(r.Context(), 100*time.Second)
 		defer cancel()
 		cl := llm.Client{Kind: p.Kind, BaseURL: in.Base, Key: in.Key, Model: in.Model}
+		if in.Account != "" {
+			cl = s.eng.GPT.Client(in.Account, in.Model)
+		}
 		if err := cl.Ping(ctx); err != nil {
 			return nil, bad("%s", err.Error())
 		}
-		added := false
+		added, was := false, ""
 		err = s.cfg.Edit(func(c *config.Config) error {
 			if twin(c.AIs) {
 				return bad("%s 的 %s 已经在列表里了", p.Name, in.Model)
 			}
 			if i := slices.IndexFunc(c.AIs, func(x config.AI) bool { return ai.ID != "" && x.ID == ai.ID }); i >= 0 {
-				c.AIs[i] = ai
+				was, c.AIs[i] = c.AIs[i].Account, ai
 				return nil
 			}
 			ai.ID, added = rand.Text()[:10], true
@@ -207,6 +224,7 @@ func (s *Server) aiRoutes(api register) {
 			return nil, err
 		}
 		s.eng.AI.Set(llm.Client{ID: ai.ID}, nil)
+		go s.release(was)
 		if added {
 			s.eng.Log("info", "", "已接入 %s 的 %s", p.Name, in.Model)
 		} else {
@@ -236,11 +254,17 @@ func (s *Server) aiRoutes(api register) {
 		if err := read(r, &in); err != nil {
 			return nil, err
 		}
+		was := ""
 		err := s.cfg.Update(func(c *config.Config) {
-			c.AIs = slices.DeleteFunc(c.AIs, func(a config.AI) bool { return a.ID == in.ID })
+			c.AIs = slices.DeleteFunc(c.AIs, func(a config.AI) bool {
+				if a.ID == in.ID {
+					was = a.Account
+				}
+				return a.ID == in.ID
+			})
 		})
 		s.eng.AI.Changed()
-		return done, err
+		return map[string]bool{"ok": true, "told": s.release(was)}, err
 	})
 }
 
@@ -258,22 +282,34 @@ type aiRow struct {
 	Base     string `json:"base"`
 	Model    string `json:"model"`
 	Vision   bool   `json:"vision"`
-	Local    bool   `json:"local"` // 在主端本机运行，不用密钥
-	Now      bool   `json:"now"`   // 现在先用它
-	Text     string `json:"text"`  // 近况
+	Local    bool   `json:"local"`             // 在主端本机运行，不用密钥
+	Account  string `json:"account,omitempty"` // 用 ChatGPT 账号登录的
+	Email    string `json:"email,omitempty"`
+	Login    bool   `json:"login,omitempty"` // 要重新登录
+	Now      bool   `json:"now"`             // 现在先用它
+	Text     string `json:"text"`            // 近况
 	Bad      bool   `json:"bad"`
 }
 
 // ais 按顺序列出接入的 AI 和近况，不含密钥。
 func (s *Server) ais() []aiRow {
 	out, now := []aiRow{}, false
-	for _, a := range s.cfg.Get().AIs {
-		r := aiRow{ID: a.ID, Base: a.BaseURL, Model: a.Model, Vision: a.Vision}
+	c := s.cfg.Get()
+	for _, a := range c.AIs {
+		r := aiRow{ID: a.ID, Base: a.BaseURL, Model: a.Model, Vision: a.Vision, Account: a.Account}
+		if i := slices.IndexFunc(c.Accounts, func(x config.Account) bool { return x.Client == a.Account }); a.Account != "" {
+			r.Login = i < 0 || !c.Accounts[i].Plan || c.Accounts[i].Refresh == ""
+			if i >= 0 {
+				r.Email = c.Accounts[i].Email
+			}
+		}
 		r.Provider, r.Name = llm.Label(a.Provider, a.Kind, a.BaseURL)
 		p, _ := llm.Find(r.Provider)
 		r.Local = p.Local
 		at := func(t time.Time) string { return t.Local().Format("15:04") }
 		switch h := s.eng.AI.Get(a.ID); {
+		case r.Login:
+			r.Bad, r.Text = true, "要重新登录 ChatGPT 才能用"
 		case s.eng.AI.Resting(a.ID):
 			r.Bad, r.Text = true, h.Err+"，"+at(h.Until)+" 再试"
 		case h.Err != "":

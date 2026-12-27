@@ -218,6 +218,16 @@ func (h *Health) Set(c Client, err error) {
 	}
 }
 
+// Clear 忘掉一个 AI 之前的近况。
+func (h *Health) Clear(id string) {
+	h.mu.Lock()
+	delete(h.m, id)
+	h.mu.Unlock()
+	if h.Changed != nil {
+		h.Changed()
+	}
+}
+
 // order 把正在歇着的排到最后：前面的都不行时，还是会试它们。
 func (h *Health) order(l []Client) []Client {
 	var ok, rest []Client

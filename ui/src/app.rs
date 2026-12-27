@@ -99,6 +99,8 @@ pub struct Ai {
     pub err: String,
     pub edit: bool, // 正在添加或更换
     pub id: String, // 正在更换的是哪一个，空的是添加
+    pub account: String, // 选中的 ChatGPT 账号
+    pub login: Option<crate::signin::Login>,
 }
 
 #[derive(Default)]

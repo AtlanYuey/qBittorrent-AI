@@ -16,6 +16,7 @@ mod link;
 mod os;
 mod pages;
 mod script;
+mod signin;
 #[cfg(not(windows))]
 mod soft;
 mod theme;

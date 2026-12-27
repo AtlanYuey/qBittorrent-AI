@@ -38,7 +38,12 @@ pub fn clip_image() -> Option<Vec<u8>> {
 pub fn clip_files() -> Vec<PathBuf> {
     vec![]
 }
-pub fn open(_: &str) {}
+/// 设了 AY_OPEN 时用 curl 走一遍，检查登录流程用。
+pub fn open(url: &str) {
+    if std::env::var_os("AY_OPEN").is_some() {
+        let _ = std::process::Command::new("curl").args(["-sL", "--noproxy", "*", "-o", "/dev/null", url]).spawn();
+    }
+}
 pub fn pick_images() -> Vec<PathBuf> {
     vec![]
 }

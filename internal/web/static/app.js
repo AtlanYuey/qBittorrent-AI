@@ -107,9 +107,10 @@ function home() {
     page("", h("div"), h("div.log", { id: "log" }), h("form.panel.say", { onsubmit: e => { e.preventDefault(); say(); }, ondragover: e => e.preventDefault(), ondrop: e => addPics(e.dataTransfer.files, e) },
       h("div.pics", { id: "pics" }), box,
       h("div.row", {}, file, h("button.btn.slim", { type: "button", onclick: () => file.click() }, "发图片"), h("button.btn.slim", { type: "button", onclick: template }, "给其他 AI 用的范本"),
-        h("button.btn.slim", { type: "button", onclick: () => ask("清空对话？", "聊天记录和发过的图片会被删除，在追的番不受影响。", "清空", () => act(() => api("chat/clear", {}))) }, "清空"), h("span.grow"), h("button.btn.main", {}, "发送"))));
+        h("button.btn.slim", { type: "button", onclick: () => ask("清空对话？", "聊天记录和发过的图片会被删除，在追的番不受影响。", "清空", () => act(() => api("chat/clear", {}))) }, "清空"), h("span.grow"), h("button.btn.main", {}, "发送")), h("div.small.soft", { id: "plan", hidden: true }, "正在使用 ChatGPT 套餐　", usage())));
     drawPics();
   }
+  document.getElementById("plan").hidden = !(S.ais || []).some(x => x.now && x.account);
   document.querySelector("main").firstChild.replaceChildren(...[setupList()].filter(Boolean));
   drawChat();
 }
@@ -487,6 +488,28 @@ function drawSettings() {
     } catch (e) { toast(e.message); saveBtn.disabled = false; }
   }
 }
+// ChatGPT 账号登录：用量算在用户自己的 ChatGPT 套餐里。
+const usage = () => h("a", { href: "https://chatgpt.com/settings/usage", target: "_blank", rel: "noopener" }, "管理用量");
+const gptBtn = (text, onclick) => h("button.btn.gpt", { type: "button", onclick }, h("img", { src: "chatgpt.svg", alt: "" }), text);
+const gone = r => { if (r.told === false) toast("已从这里删除，但没能通知 OpenAI。可以到 ChatGPT 的“设置 → 安全与登录”里断开 AY-Anime"); };
+// 登录并等结果；box 显示进度，done 收到登录好的账号。取消或失败后调用 fail。
+async function gptLogin(box, account, done, fail) {
+  const tab = open("", "_blank"); // 先开好窗口，等拿到网址再转过去，免得被浏览器拦下
+  try {
+    const { login, url } = await api("ai/chatgpt/start", { Account: account || "" });
+    if (tab) { tab.opener = null; tab.location = url; }
+    let live = true;
+    const end = (f, x) => { if (live) { live = false; f(x); } };
+    const back = h("input", { type: "text", placeholder: "粘贴 http://127.0.0.1 开头的网址", "aria-label": "登录后的网址" });
+    box.replaceChildren(h("div.row", {}, h("div.grow", {}, h("strong", {}, "在新打开的页面里登录 ChatGPT"), h("div.small.soft", {}, "登录并允许使用套餐后，这里会自动继续")), h("a.btn", { href: url, target: "_blank", rel: "noopener" }, "重新打开"), h("button.btn", { type: "button", onclick: () => end(fail) }, "取消")),
+      h("p.small.soft", {}, "如果不是在主端那台电脑上登录，最后会停在一个打不开的页面，这是正常的：把那个页面的网址整段复制，粘贴到这里。"),
+      h("form.row", { onsubmit: e => { e.preventDefault(); act(async () => { const r = await api("ai/chatgpt/finish", { URL: back.value }); end(done, r); }); } }, back, h("button.btn", {}, "确定")));
+    while (live && box.isConnected) {
+      const r = await api("ai/chatgpt/wait", { Login: login });
+      if (!r.wait) return end(done, r);
+    }
+  } catch (e) { tab?.close(); toast(e.message); fail(); }
+}
 // 接入的 AI 按顺序列出；edit 是正在更换的那一个，{} 表示添加。
 async function aiPanel(box, edit, mark) {
   S = await api("state");
@@ -494,12 +517,13 @@ async function aiPanel(box, edit, mark) {
   if (l.length && !edit) {
     const move = (i, j) => act(async () => { const v = l.map(x => x.id); [v[i], v[j]] = [v[j], v[i]]; await api("ai/order", { IDs: v }); again(); });
     const wait = h("input.num", { type: "number", min: 10, max: 600, value: C.config.aiWait, "aria-label": "多少秒没反应就换下一个", onchange: () => { C.config.aiWait = +wait.value; mark(); } }), out = h("span.small.soft");
-    const row = (x, i) => h("li", {}, h("span.rank.num", {}, i + 1), h("div.grow", {}, h("div.row", {}, h("strong", {}, x.name), h("span.tag", {}, x.vision ? "能看图" : "看不了图"), l.length > 1 && x.now && h("span.tag.src", {}, "正在用")), h("div.small.soft", {}, x.model), x.text && h("div.small", { class: x.bad ? "warn" : "soft" }, x.text)),
+    const row = (x, i) => h("li", {}, h("span.rank.num", {}, i + 1), h("div.grow", {}, h("div.row", {}, h("strong", {}, x.name), x.account && h("span.tag.src", {}, "会员额度"), h("span.tag", {}, x.vision ? "能看图" : "看不了图"), l.length > 1 && x.now && h("span.tag.src", {}, "正在用")), h("div.small.soft", {}, x.model, x.email && "　" + x.email, x.account && "　", x.account && usage()), x.text && h("div.small", { class: x.bad ? "warn" : "soft" }, x.text)),
       l.length > 1 && h("button.btn", { type: "button", disabled: i === 0, "aria-label": x.name + " 上移", onclick: () => move(i, i - 1) }, "↑"), l.length > 1 && h("button.btn", { type: "button", disabled: i === l.length - 1, "aria-label": x.name + " 下移", onclick: () => move(i, i + 1) }, "↓"),
-      h("button.btn", { type: "button", onclick: () => again(x) }, "更换"), h("button.btn", { type: "button", "aria-label": "删除 " + x.name, onclick: () => confirm(`删除 ${x.name} 的 ${x.model}？会一并删除为它保存的密钥。`) && act(async () => { await api("ai/remove", { ID: x.id }); again(); }, "已删除") }, "×"));
+      x.login && gptBtn("重新登录", e => { const li = e.currentTarget.closest("li"), b = h("div.grow"); gptLogin(b, x.account, () => { again(); toast("已重新登录 ChatGPT"); }, again); li.replaceChildren(b); }),
+      h("button.btn", { type: "button", onclick: () => again(x) }, "更换"), h("button.btn", { type: "button", "aria-label": "删除 " + x.name, onclick: () => confirm(`删除 ${x.name} 的 ${x.model}？` + (!x.account ? "会一并删除为它保存的密钥。" : l.filter(y => y.account === x.account).length > 1 ? "这个 ChatGPT 账号还有别的模型在用，会保持登录。" : "会同时退出这个 ChatGPT 账号，以后可以再登录。")) && act(async () => { const r = await api("ai/remove", { ID: x.id }); await again(); toast("已删除"); gone(r); }) }, "×"));
     return box.replaceChildren(intro, h("ol.order.ais", {}, l.map(row)), h("div.row", {}, h("button.btn", { type: "button", onclick: () => again({}) }, "再加一个 AI"),
       h("button.btn", { type: "button", onclick: async () => { out.textContent = "正在测试…"; try { const r = await api("test/ai", {}); await again(); toast(r.bad.length ? r.bad.join("；") : "都能用"); } catch (e) { out.textContent = e.message; } } }, "全部测一遍"), out),
-      l.length > 1 && h("div.field", {}, h("label.k", {}, "多久没反应就换下一个"), h("div.row", {}, wait, h("span.small.soft", {}, "秒，看图时等两倍的时间"))));
+      l.length > 1 && h("div.field", {}, h("label.k", {}, "多久没反应就换下一个"), h("div.row", {}, wait, h("span.small.soft", {}, "秒，看图时等两倍的时间"))) || "");
   }
   const all = await api("ai/providers"), key = h("input", { type: "password", autocomplete: "off", placeholder: "粘贴 API 密钥", "aria-label": "API 密钥" }), base = h("input", { type: "text", placeholder: "https://…/v1", "aria-label": "接口地址" }), models = h("div"), hint = h("div.small.soft");
   const sel = h("select", { "aria-label": "服务商", onchange: () => pickP(sel.value) }, h("option", { value: "" }, "选择服务商"), [...all].sort((a, b) => b.top - a.top).map(p => h("option", { value: p.id }, p.name)), h("option", { value: "custom" }, "自定义接口"));
@@ -512,7 +536,16 @@ async function aiPanel(box, edit, mark) {
     if (r.sure) { pickP(r.providers[0].id); hint.textContent = "看起来是 " + r.providers[0].name + " 的密钥"; load(); }
     else hint.replaceChildren(r.providers.length ? "好几家的密钥都长这样，点一下是哪家：" : "认不出是哪家的，请在下面选服务商", ...r.providers.map(p => h("button.btn.slim", { type: "button", onclick: () => { pickP(p.id); load(); } }, p.name)));
   };
-  const args = () => ({ ID: edit?.id || "", Provider: sel.value, Key: key.value.trim(), Base: sel.value === "custom" ? base.value.trim() : "" });
+  // 选好 ChatGPT 账号后，下面填密钥的部分都用不到。
+  let acc = "";
+  const keys = h("div"), plan = h("div.plan"), known = S.accounts || [];
+  const withGpt = x => { acc = x.account; keys.hidden = true; plan.replaceChildren(h("div.row", {}, h("strong.grow", {}, "ChatGPT 套餐　" + (x.email || "")), h("button.btn.slim", { type: "button", onclick: () => again(edit || (l.length ? {} : undefined)) }, "换一家"))); load(); };
+  const signed = x => { withGpt(x); if (x.first) dialog("正在使用你的 ChatGPT 套餐", [h("p", {}, "选好模型后，AY-Anime 里用到它的地方都算在你的 ChatGPT 套餐里，AY-Anime 本身不收费。用了多少、最多让它用多少，可以在 ChatGPT 的设置里管理。"), h("p", {}, usage())], "知道了", () => {}); };
+  const signin = id => gptLogin(plan, id, signed, () => again(edit || (l.length ? {} : undefined)));
+  plan.append(h("div.row", {}, h("div.grow", {}, h("strong", {}, "用 ChatGPT 会员额度，不用填密钥"), h("div.small.soft", {}, "Go、Plus、Pro 或 Business 账号都可以，用量算在你自己的套餐里")), gptBtn(known.length ? "登录另一个账号" : "使用 ChatGPT 登录", () => signin(""))),
+    ...known.map(x => h("div.row", {}, h("span.grow", {}, x.email || "ChatGPT 账号"), h("button.btn", { type: "button", onclick: () => x.in ? withGpt({ account: x.id, email: x.email }) : signin(x.id) }, x.in ? "选模型" : "重新登录"),
+      !l.some(y => y.account === x.id) && h("button.btn", { type: "button", "aria-label": "退出并移除 " + x.email, onclick: () => act(async () => { gone(await api("ai/chatgpt/forget", { Account: x.id })); again(edit || (l.length ? {} : undefined)); }) }, "×"))));
+  const args = () => acc ? { ID: edit?.id || "", Provider: "chatgpt", Account: acc } : ({ ID: edit?.id || "", Provider: sel.value, Key: key.value.trim(), Base: sel.value === "custom" ? base.value.trim() : "" });
   async function load() {
     models.textContent = "正在读取模型列表…";
     try {
@@ -523,10 +556,10 @@ async function aiPanel(box, edit, mark) {
       } }, m.name || m.id, m.best && h("span.tag.src", {}, "推荐"), m.vision && h("span.tag", {}, "能看图")))));
     } catch (e) { models.textContent = e.message; }
   }
-  box.replaceChildren(intro, l.length ? h("div.row", {}, h("strong.grow", {}, edit.id ? `更换 ${edit.name} 的 ${edit.model}` : "再加一个 AI"), h("button.btn.slim", { type: "button", onclick: () => again() }, "取消")) : "",
-    h("div.field", {}, h("label.k", {}, "API 密钥"), h("div", {}, key, hint)), h("div.field", {}, h("label.k", {}, "服务商"), sel), baseRow,
-    h("div.row", {}, h("button.btn", { type: "button", onclick: () => sel.value ? load() : toast("请先选择服务商") }, "列出全部模型")), models);
-  if (edit?.id) { base.value = edit.base; pickP(edit.provider); load(); }
+  box.replaceChildren(intro, l.length ? h("div.row", {}, h("strong.grow", {}, edit.id ? `更换 ${edit.name} 的 ${edit.model}` : "再加一个 AI"), h("button.btn.slim", { type: "button", onclick: () => again() }, "取消")) : "", plan, keys, models);
+  keys.append(h("p.small.soft", {}, "或者用 API 密钥"), h("div.field", {}, h("label.k", {}, "API 密钥"), h("div", {}, key, hint)), h("div.field", {}, h("label.k", {}, "服务商"), sel), baseRow,
+    h("div.row", {}, h("button.btn", { type: "button", onclick: () => sel.value ? load() : toast("请先选择服务商") }, "列出全部模型")));
+  if (edit?.account) { if (!edit.login) withGpt(edit); } else if (edit?.id) { base.value = edit.base; pickP(edit.provider); load(); }
 }
 addEventListener("beforeunload", e => { if (dirty) e.preventDefault(); });
 
