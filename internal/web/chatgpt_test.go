@@ -101,7 +101,7 @@ func TestChatGPT(t *testing.T) {
 			t.Error(p, "带出了令牌")
 		}
 	}
-	must("/api/config", map[string]any{"Config": map[string]any{"accounts": []any{}, "aiHost": "x", "ais": []any{}, "root": "/data"}})
+	must("/api/config", map[string]any{"Config": map[string]any{"accounts": []any{}, "aiHost": "x", "ais": []any{}, "root": t.TempDir()}})
 	if c := s.cfg.Get(); len(c.Accounts) != 1 || c.AIHost != host || len(c.AIs) != 1 {
 		t.Fatal("设置接口改掉了账号")
 	}
