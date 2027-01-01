@@ -35,7 +35,7 @@ pub fn view(a: &mut App) -> El {
     let sec = a.section;
     let nav: Vec<El> = LIST.iter().enumerate().map(|(i, (ic, n))| {
         let on = i == sec;
-        row![icon(*ic, 17., if on { t.accent } else { t.soft }), text(*n).lines(1).grow()].gap(11.).pads(0., 12.).h(34.).r(6.).bg(if on { t.hover } else { t.hover.a(0.) }).over(t.hover).on(move |a| {
+        row![icon(*ic, 17., if on { t.accent } else { t.soft }), text(*n).lines(1).grow()].gap(11.).pads(0., 12.).h(34.).r(4.).bg(if on { t.hover } else { t.hover.a(0.) }).over(t.hover).on(move |a| {
             a.blur();
             a.section = i;
             a.ui.scrolls.remove("set");
@@ -101,7 +101,7 @@ fn many(a: &mut App, path: &str, title: &str, note: &str, hint: &str) -> El {
     let t = a.ui.theme;
     let key = format!("lst:{path}");
     a.bind(&key);
-    col![text(title), dim(&t, note), field(key).multi(8).hint(hint).pads(7., 10.).r(8.).bg(t.field).line(t.line).min_h(54.).shift(4.)].gap(1.).trbl(10., 14., 16., 14.)
+    col![text(title), dim(&t, note), field(key).multi(8).hint(hint).pads(7., 10.).r(4.).bg(t.field).line(t.line).min_h(54.).shift(4.)].gap(1.).trbl(10., 14., 16., 14.)
 }
 /// 测试按钮和结果。
 pub(super) fn test(a: &mut App, key: &'static str, label: &str, path: &'static str, show: fn(&Value) -> Result<String, String>) -> El {
@@ -161,7 +161,7 @@ pub fn pick_root(a: &mut App) {
         let ok = at.clone();
         panel("选择主端上的文件夹", col![
             dim(&t, if at.is_empty() { "选择磁盘".to_string() } else { at.clone() }).lines(1),
-            col![rows].scroll("dirs").h(300.).r(9.).bg(t.field).line(t.line)
+            col![rows].scroll("dirs").h(300.).r(4.).bg(t.field).line(t.line)
         ].gap(8.), vec![btn(&t, "取消").on(|a| a.close()), main_btn(&t, "选这里").disabled(at.is_empty()).on(move |a| {
             a.close();
             a.ui.edit("cfg:root").set(&ok);
@@ -187,7 +187,8 @@ pub fn autostart(a: &mut App, c: &Value) -> Option<El> {
     let on = c.get("autostart")?.as_bool()?;
     let title = if a.is_host() { "开机后自动启动" } else { "主端开机后自动启动" };
     let sw = switch(a, "autostart", on);
-    Some(line(&t, title, "在后台运行，右下角有图标，不会弹出窗口", sw).on(move |a| set_autostart(a, !on)))
+    let note = if c.b("guard") { "登录 Windows 后马上在后台运行；意外停掉时，5 分钟内会自动重新启动" } else { "登录 Windows 后在后台运行，右下角有图标，不会弹出窗口" };
+    Some(line(&t, title, note, sw).on(move |a| set_autostart(a, !on)))
 }
 pub fn set_autostart(a: &mut App, on: bool) {
     let mut v = (*a.config).clone();
@@ -225,9 +226,31 @@ fn general(a: &mut App, c: &Value) -> El {
     let zone = tabs(a, "zone", &["北京时间".into(), "日本时间".into(), "主端当地".into()], zone, move |a, i| a.save("dayZone", json!(zones[i])));
     col![
         head(&t, "保存位置", ""), group(&t, vec![root, path, file]), dim(&t, format!("例如 {ex}")).trbl(0., 0., 0., 4.),
-        head(&t, "更新表", "").trbl(10., 2., 0., 2.), group(&t, vec![line(&t, "一天算到几点", "在这之前更新的都算前一天，例如凌晨 1:30 写成 25:30", end), line(&t, "按哪里的时间", "", zone)]),
-        head(&t, "运行", "").trbl(10., 2., 0., 2.), group(&t, auto.into_iter().chain([line(&t, "外观", "只影响这台电脑", look)]).collect()),
+        head(&t, "最近更新", "").trbl(10., 2., 0., 2.), group(&t, vec![line(&t, "一天算到几点", "在这之前更新的都列在前一天，钟点仍写实际时间", end), line(&t, "按哪里的时间", "", zone)]),
+        if a.is_host() {
+            col![head(&t, "运行", "").trbl(10., 2., 0., 2.), group(&t, auto.into_iter().chain([line(&t, "外观", "深浅和强调色默认跟随 Windows", look)]).collect())].gap(10.)
+        } else {
+            col![auto.map(|x| col![head(&t, "运行", ""), group(&t, vec![x])].gap(10.).trbl(10., 0., 0., 0.)), head(&t, "这台电脑", "").trbl(10., 2., 0., 2.), group(&t, here(a).into_iter().chain([line(&t, "外观", "深浅和强调色默认跟随 Windows", look)]).collect())].gap(10.)
+        },
     ].gap(10.)
+}
+
+/// 连接端自己的两个开关。
+fn here(a: &mut App) -> Vec<El> {
+    let t = a.ui.theme;
+    let (stay, login) = (!a.prefs.quit, *a.login.get_or_insert_with(|| os::tray_login(None)));
+    let s = switch(a, "stay", stay);
+    let mut l = vec![line(&t, "关掉窗口后留在右下角", "只留一个图标，点一下就能再打开，几乎不占资源", s).over(t.hover.fade(0.5)).on(move |a| {
+        a.prefs.quit = stay;
+        a.prefs.save();
+        a.login = None;
+        a.tray();
+    })];
+    if stay {
+        let s = switch(a, "login", login);
+        l.push(line(&t, "登录 Windows 时就出现在右下角", "不会弹出窗口", s).over(t.hover.fade(0.5)).on(move |a| a.login = Some(os::tray_login(Some(!login)))));
+    }
+    l
 }
 
 pub fn qb_group(a: &mut App, c: &Value) -> El {
@@ -482,7 +505,7 @@ fn tg(a: &mut App, c: &Value) -> El {
             };
             row![stack![spin(22., t.soft), img(k, Fit::Contain).full()].size(190., 190.).r(10.).bg(rgb(0xffffff)).line(t.line), col![text("用手机扫码登录").semi(), text("打开手机 Telegram → 设置 → 设备 → 扫描二维码").color(t.soft), dim(&t, "二维码会自动刷新")].gap(5.).grow()].gap(18.).pad(14.)
         }
-        "password" => col![text("这个账号开了两步验证，请输入密码"), (!err.is_empty()).then(|| text(&err).color(t.bad)), row![field("tgpw").pass().pads(5., 10.).r(8.).bg(t.field).line(t.line).grow().enter(tg_pw), main_btn(&t, "确定").on(tg_pw)].gap(8.)].gap(8.).pad(14.),
+        "password" => col![text("这个账号开了两步验证，请输入密码"), (!err.is_empty()).then(|| text(&err).color(t.bad)), row![field("tgpw").pass().pads(5., 10.).r(4.).bg(t.field).line(t.line).grow().enter(tg_pw), main_btn(&t, "确定").on(tg_pw)].gap(8.)].gap(8.).pad(14.),
         "login" => col![(!err.is_empty()).then(|| text(&err).color(t.bad)), row![main_btn(&t, "显示登录二维码").on(post("/api/tg/login"))]].gap(8.).pad(14.),
         "connecting" => row![spin(17., t.soft), text("正在连接 Telegram…").color(t.soft)].gap(9.).pad(14.),
         "error" => col![text(&err).color(t.bad), dim(&t, "会自动重试。国内网络要先在“网络”里设置代理。")].gap(4.).pad(14.),
@@ -524,7 +547,7 @@ pub fn code_card(a: &mut App) -> El {
         return row![col![text("让另一台电脑连接到这里"), dim(&t, "在那台电脑上安装 AY-Anime，选“连接端”，它会自动找到这台主端，再输入配对码")].grow(), if busy { b } else { b.on(new_code) }].gap(14.).pads(12., 14.);
     }
     let s = a.code.as_ref().unwrap().0.clone();
-    let digits: Vec<El> = s.chars().enumerate().map(|(i, c)| row![text(c.to_string()).px(26.).semi().mid().lines(1)].size(42., 54.).r(9.).bg(t.fill).middle().tip(if i == 0 { "" } else { "" })).collect();
+    let digits: Vec<El> = s.chars().enumerate().map(|(i, c)| row![text(c.to_string()).px(26.).semi().mid().lines(1)].size(42., 54.).r(6.).bg(t.fill).middle().tip(if i == 0 { "" } else { "" })).collect();
     col![
         row![digits].gap(7.).own(At::Center),
         text(format!("在另一台电脑上选“连接端”，点这台主端，输入这 6 位数字。{} 分钟内有效，只能用一次。", left / 60 + 1)).px(13.).color(t.soft).mid(),
@@ -572,8 +595,8 @@ fn device(a: &mut App, c: &Value) -> El {
         }
         let has = c.at("has").b("password");
         let host = c.b("atHost");
-        let old = (has && !host).then(|| field("oldpw").pass().hint("现在的密码").pads(5., 10.).r(8.).bg(t.field).line(t.line).w(140.));
-        let new = field("newpw").pass().hint("至少 6 位").pads(5., 10.).r(8.).bg(t.field).line(t.line).w(140.).enter(set_pw);
+        let old = (has && !host).then(|| field("oldpw").pass().hint("现在的密码").pads(5., 10.).r(4.).bg(t.field).line(t.line).w(140.));
+        let new = field("newpw").pass().hint("至少 6 位").pads(5., 10.).r(4.).bg(t.field).line(t.line).w(140.).enter(set_pw);
         more.push(line(&t, if has { "更改访问密码" } else { "设置访问密码" }, if has { "改了以后，浏览器要重新登录" } else { "设好后其他设备才能打开" }, row![old, new, btn(&t, "保存").on(set_pw)].gap(8.)));
     }
     col![me, list, head(&t, "访问", "").trbl(10., 2., 0., 2.), group(&t, more), dim(&t, "只在家里的网络使用，不要把端口映射到公网。").trbl(0., 0., 0., 4.)].gap(10.)

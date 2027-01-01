@@ -21,7 +21,9 @@ using System; using System.Runtime.InteropServices;
 public static class Win { [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
 [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
-[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); }
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string c, string t);
+[DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l); }
 '@
 # 把图片缩成 JPEG 写进日志，没有下载权限的环境里也能看。
 function Log-Image($bmp, $name) {
@@ -57,6 +59,8 @@ function Api($path, $body) {
   Invoke-RestMethod $u -Method Post -Headers $h -TimeoutSec 60 -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json -Depth 6)))
 }
 function Rules($n) { (netsh advfirewall firewall show rule name="$n" verbose | Out-String) }
+function Task { Get-ScheduledTask -TaskName AY-Anime -ErrorAction SilentlyContinue }
+function Tray { Get-Process ay-tray -ErrorAction SilentlyContinue }
 function RunKey { Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' }
 $os = Get-CimInstance Win32_OperatingSystem
 Write-Host "::notice title=系统::$($os.Caption) $($os.Version)"
@@ -84,13 +88,15 @@ Check '旧程序已清掉' (-not (Test-Path $old) -and -not (Get-Process ZhuiFan
 Check '旧卸载项已清掉' (-not (Test-Path 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ZhuiFan'))
 $k = Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AY-Anime'
 Check '应用列表' ($k.DisplayName -eq 'AY-Anime' -and $k.InstallLocation -eq $dir) "$($k.DisplayName) $($k.DisplayVersion)"
-Check '开机自启已转换' ((RunKey).'AY-Anime' -like '*ay-core.exe*--tray*' -and -not (RunKey).ZhuiFan) (RunKey).'AY-Anime'
 Check '防火墙规则' ((Rules 'AY-Anime') -match 'LocalSubnet' -and (Rules 'ZhuiFan') -notmatch 'LocalSubnet')
 $links = @("$env:ProgramData\Microsoft\Windows\Start Menu\Programs", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs", [Environment]::GetFolderPath('Desktop'), "$env:PUBLIC\Desktop") | ForEach-Object { Get-ChildItem $_ -Filter *.lnk -ErrorAction SilentlyContinue } | ForEach-Object Name
 Check '快捷方式' ($links -contains 'AY-Anime.lnk' -and $links -notcontains '追番助手.lnk') ($links -join ' ')
 $auto = Until 25 { (Test-Path "$data\core.json") -and (Get-Process ay-core -ErrorAction SilentlyContinue) }
 Check '装完后台自动接着运行' $auto
 if (-not $auto) { Start-Process "$dir\ay-core.exe" -ArgumentList '--tray' }
+$null = Until 20 { (Task) -and -not (RunKey).'AY-Anime' }
+$k = Task
+Check '开机自启已换成计划任务' ($k -and $k.Actions[0].Execute -eq "$dir\ay-core.exe" -and $k.Actions[0].Arguments -eq '--watch' -and $k.Triggers.Count -eq 2 -and -not (RunKey).'AY-Anime' -and -not (RunKey).ZhuiFan) "$($k.Actions[0].Execute) $($k.Actions[0].Arguments) $($k.State) 优先级 $($k.Settings.Priority)"
 $st = Until 25 { Api state }
 Check '在追的番还在' ($st.shows.name -contains $added) ($st.shows.name -join '、')
 $cf = Api config
@@ -102,14 +108,14 @@ Get-Content "$data\ay-anime.log" -Encoding utf8 | Select-Object -Last 12 | Write
 Write-Host '==== 三、用界面走一遍 ===='
 Run-UI 'upgrade' @('wait 欢迎使用', 'sleep 600', 'shot u0', 'click 主端', 'wait 下载到哪里', 'sleep 500', 'shot u1', 'click 继续', 'wait 连接 qBittorrent', 'sleep 400', 'shot u2', 'click 以后再说',
   'wait 接入 AI', 'click 从 280', 'wait 常用', 'sleep 500', 'shot u3', 'click 自定义接口', 'wait 读取模型', 'focus ai:key', 'type test-key-0123456789', 'focus ai:base', 'type http://127.0.0.1:18999/v1', 'click 读取模型', 'wait 能看图', 'click demo-vl-max', 'wait AI 已接入', 'wait 继续', 'click 继续',
-  'wait 在另一台电脑', 'sleep 500', 'shot u4', 'click 开始使用', 'wait 想追什么', 'sleep 500', 'shot u5')
+  'wait 在另一台电脑', 'sleep 500', 'shot u4', 'click 开始使用', 'wait 最近更新', 'sleep 500', 'shot u5')
 New-Item -ItemType Directory -Force "$root\2024-01\地下城吃货" | Out-Null
 # 再加一个不会回应的 AI 排在最前面，看图时应自动换到后面那个。
 $base = 'http://127.0.0.1:18999/v1'
 Api ai/use @{ Provider = 'custom'; Base = $base; Model = 'demo-vl-silent'; Vision = $true } | Out-Null
 Api ai/order @{ IDs = @((Api state).ais[1].id) } | Out-Null
 Api config @{ config = @{ aiWait = 10 } } | Out-Null
-Run-UI 'chat' @('wait 想追什么', "image $here\..\tools\fakeai\season.png", 'sleep 400', 'key Enter', 'wait 文件夹： 60', 'sleep 2500', 'shot v0', 'click 更新表', 'wait 换日', 'sleep 800', 'shot v5', 'click 在追', 'sleep 1500', 'shot v1', 'click FX', 'sleep 1500', 'shot v2',
+Run-UI 'chat' @('click 添加番剧', 'wait 想追什么', "image $here\..\tools\fakeai\season.png", 'sleep 400', 'key Enter', 'wait 文件夹： 60', 'sleep 2500', 'shot v0', 'click 最近更新', 'wait 列在前一天', 'sleep 800', 'shot v5', 'click 我的追番', 'sleep 1500', 'shot v1', 'click FX', 'sleep 1500', 'shot v2',
   'click 设置', 'sleep 500', 'click 字幕', 'wait 字号', 'sleep 900', 'shot v3', 'click 来源', 'wait 黒ネズミたち', 'sleep 600', 'shot v6', 'scroll 1100', 'sleep 600', 'shot v7', 'click AI', 'wait 全部测一遍', 'sleep 600', 'shot v8', 'click 设备与访问', 'sleep 900', 'shot v4', 'mem')
 Check '译名不同的文件夹已改名' ((Test-Path "$root\2024-01\迷宫饭") -and -not (Test-Path "$root\2024-01\地下城吃货"))
 $ais = (Api state).ais
@@ -120,14 +126,32 @@ Write-Host "::notice title=资源站::共 $(@(Api sites).Count) 个，读不到 
 
 $themes = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 Set-ItemProperty $themes AppsUseLightTheme 0
-Run-UI 'dark' @('wait 在追', 'sleep 1500', 'shot d0', 'click 在追', 'sleep 800', 'click FX', 'wait 字幕来源', 'sleep 800', 'shot d1', 'click 设置', 'click AI', 'sleep 1200', 'shot d2') @('--scale', '1.5')
+Run-UI 'dark' @('wait 我的追番', 'sleep 1500', 'shot d0', 'click 我的追番', 'sleep 800', 'click FX', 'wait 字幕来源', 'sleep 800', 'shot d1', 'click 设置', 'click AI', 'sleep 1200', 'shot d2') @('--scale', '1.5')
 Set-ItemProperty $themes AppsUseLightTheme 1
 
 Write-Host '==== 四、连接端：另一份设置，自动找到主端并配对 ===='
 $code = (Api pair/new @{}).code
 $name = (Api session).name
 $env:AY_DATA = "$out\client"
-Run-UI 'client' @('wait 欢迎使用', 'click 连接端', "wait $name 15", 'sleep 500', 'shot x0', "click $name", 'wait 连接到', "type $code", 'key Enter', 'wait 本来就在追', 'sleep 1500', 'shot x1')
+Run-UI 'client' @('wait 欢迎使用', 'click 连接端', "wait $name 15", 'sleep 500', 'shot x0', "click $name", 'wait 连接到', "type $code", 'key Enter', 'wait 我的追番', 'click 添加番剧', 'wait 本来就在追', 'sleep 1500', 'shot x1', 'click 设置', 'wait 关掉窗口后留在右下角', 'scroll 900', 'sleep 600', 'shot x2', 'click 登录 Windows 时就出现', 'sleep 500')
+Check '连接端可以登录时出现' ((RunKey).'AY-Anime' -like '*ay-tray.exe*') (RunKey).'AY-Anime'
+# 关掉连接端的窗口：界面退出，只剩右下角的小程序。
+Start-Process $exe
+$p = Until 20 { Get-Process AY-Anime -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } }
+Start-Sleep 2
+$p.CloseMainWindow() | Out-Null; Start-Sleep 2; Screen-Shot 'hint'
+Check '连接端关窗后留在右下角' (-not (Get-Process AY-Anime -ErrorAction SilentlyContinue) -and @(Tray).Count -eq 1)
+Start-Sleep 16
+$q = Tray; $c0 = $q.TotalProcessorTime; Start-Sleep 4; $q.Refresh()
+$own = (Get-Counter "\Process(ay-tray)\Working Set - Private").CounterSamples[0].CookedValue
+Check '右下角的小程序占用很小' ($q.PrivateMemorySize64 -lt 4MB -and ($q.TotalProcessorTime - $c0).TotalMilliseconds -lt 20) "专用内存 $([math]::Round($q.PrivateMemorySize64/1MB,2)) MB，任务管理器显示 $([math]::Round($own/1MB,2)) MB，线程 $($q.Threads.Count)，4 秒内用了 CPU $(($q.TotalProcessorTime-$c0).TotalMilliseconds) 毫秒"
+$sw = [Diagnostics.Stopwatch]::StartNew()
+[Win]::PostMessageW([Win]::FindWindowW('AYAnimeTray', $null), 0x8001, [IntPtr]::Zero, [IntPtr]0x400) | Out-Null
+$p = Until 15 { Get-Process AY-Anime -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } }
+Check '点图标能再打开' ($p) "$($sw.ElapsedMilliseconds) 毫秒"
+Start-Sleep 2; $p.CloseMainWindow() | Out-Null; Start-Sleep 2
+Run-UI 'stay' @('click 设置', 'wait 关掉窗口后留在右下角', 'scroll 900', 'sleep 500', 'click 关掉窗口后留在右下角', 'sleep 800')
+Check '可以改成关窗就退出' (-not (Tray) -and -not (RunKey).'AY-Anime') "$(@(Tray).Count) $((RunKey).'AY-Anime')"
 Remove-Item Env:AY_DATA
 Check '设备列表里有这台' (@(Api devices).Count -ge 1) (@(Api devices).name -join '、')
 
@@ -157,12 +181,44 @@ Check '只开一个窗口' (@(Get-Process AY-Anime).Count -eq 1)
 $p.CloseMainWindow() | Out-Null; Start-Sleep 3
 Check '关窗后界面退出、后台继续' (-not (Get-Process AY-Anime -ErrorAction SilentlyContinue) -and (Get-Process ay-core -ErrorAction SilentlyContinue))
 
+Write-Host '==== 后台程序意外停掉 ===='
+# 平时 5 分钟看一次，这里改成 1 分钟，免得等太久。
+Register-ScheduledTask -TaskName AY-Anime -Xml ((Export-ScheduledTask -TaskName AY-Anime) -replace 'PT5M', 'PT1M') -Force | Out-Null
+Stop-Process -Name ay-core -Force
+$sw = [Diagnostics.Stopwatch]::StartNew()
+$q = Until 75 { Get-Process ay-core -ErrorAction SilentlyContinue }
+Check '后台意外停掉后自己恢复' ($q) "$([math]::Round($sw.Elapsed.TotalSeconds)) 秒"
+if ($q) { Check '恢复后优先级正常' ($q.PriorityClass -eq 'Normal') "$($q.PriorityClass)"; $null = Until 20 { Api state } }
+else { Get-ScheduledTaskInfo AY-Anime | Out-String | Write-Host; Start-Process "$dir\ay-core.exe" -ArgumentList '--tray'; $null = Until 20 { Api state } }
+# 用户自己在托盘里退出的，不再拉起来；手动打开后恢复正常。
+[Win]::PostMessageW([Win]::FindWindowW('SystrayClass', $null), 0x111, [IntPtr]5, [IntPtr]::Zero) | Out-Null
+$gone = Until 15 { -not (Get-Process ay-core -ErrorAction SilentlyContinue) }
+Start-ScheduledTask AY-Anime; Start-Sleep 5
+Check '自己退出的不会被拉起来' ($gone -and -not (Get-Process ay-core -ErrorAction SilentlyContinue))
+Start-Process "$dir\ay-core.exe" -ArgumentList '--tray'; $null = Until 20 { Api state }
+Check '手动打开后不再记着退出' (-not (Test-Path 'HKCU:\Software\AY-Anime-Quit'))
+# 没有管理员权限的账号也要能建这个任务。
+$pw = "Ay-$([guid]::NewGuid().ToString('N').Substring(0, 16))!"
+$sec = ConvertTo-SecureString $pw -AsPlainText -Force
+$u = New-LocalUser ayplain -Password $sec; Add-LocalGroupMember -SID S-1-5-32-545 -Member $u -ErrorAction SilentlyContinue
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$x = (Export-ScheduledTask -TaskName AY-Anime) -replace [regex]::Escape($me), $u.SID.Value
+Check '任务按账号编号登记' ($x -like "*$($u.SID.Value)*")
+[IO.File]::WriteAllText("$env:PUBLIC\ay-plain.xml", $x, [Text.Encoding]::Unicode)
+$q = Start-Process schtasks.exe -ArgumentList '/create', '/f', '/tn', 'AY-Anime-plain', '/xml', "$env:PUBLIC\ay-plain.xml" -Credential (New-Object PSCredential 'ayplain', $sec) -WorkingDirectory $env:PUBLIC -WindowStyle Hidden -PassThru
+$null = $q.Handle; $null = $q.WaitForExit(20000)
+Check '不用管理员也能建开机启动任务' ($q.ExitCode -eq 0 -and (Get-ScheduledTask AY-Anime-plain -ErrorAction SilentlyContinue)) "退出码 $($q.ExitCode)"
+Unregister-ScheduledTask AY-Anime-plain -Confirm:$false -ErrorAction SilentlyContinue
+Remove-Item "$env:PUBLIC\ay-plain.xml"; Remove-LocalUser ayplain
+
 Write-Host '==== 六、覆盖安装和卸载 ===='
+Start-Process "$dir\ay-tray.exe"; $null = Until 5 { Tray }
 Start-Process $Setup -ArgumentList '/S' -Wait
 Check '覆盖安装后后台接着运行' (Until 25 { (Get-Process ay-core -ErrorAction SilentlyContinue) -and (Api state).shows.Count -ge 1 })
+Check '覆盖安装后图标还在' (Until 15 { Tray })
 Copy-Item "$data\ay-anime.log" $out
 Start-Process "$dir\uninstall.exe" -ArgumentList '/S' -Wait; Start-Sleep 6
-Check '卸载' (-not (Test-Path $dir) -and -not (RunKey).'AY-Anime' -and (Rules 'AY-Anime') -notmatch 'LocalSubnet')
+Check '卸载' (-not (Test-Path $dir) -and -not (RunKey).'AY-Anime' -and -not (Task) -and -not (Tray) -and (Rules 'AY-Anime') -notmatch 'LocalSubnet')
 Check '卸载保留设置' (Test-Path "$data\config.json")
 
 Write-Host '==== 七、全新安装 ===='
@@ -171,9 +227,9 @@ Start-Process $Setup -ArgumentList '/S' -Wait; Start-Sleep 3
 Check '没选用途前不启动后台' (-not (Get-Process ay-core -ErrorAction SilentlyContinue))
 Run-UI 'fresh' @('wait 欢迎使用', 'click 主端', 'wait 下载到哪里 40', 'sleep 1500', 'shot f1')
 Check '界面启动了后台' (Get-Process ay-core -ErrorAction SilentlyContinue)
-Check '主端默认开机自启' ((RunKey).'AY-Anime' -like '*--tray*') (RunKey).'AY-Anime'
-Run-UI 'switch' @('wait 想追什么', 'click 设置', 'click 设备与访问', 'click 更改用途…', 'wait 欢迎使用', 'click 连接端', 'wait 改成连接端？', 'sleep 300', 'shot f2', 'click 改成连接端', 'wait 选择主端', 'wait 正在找家里的主端', 'sleep 500')
-Check '改成连接端后后台停下' (-not (Get-Process ay-core -ErrorAction SilentlyContinue) -and -not (RunKey).'AY-Anime')
+Check '主端默认开机自启' (Until 10 { Task }) "$((Task).State)"
+Run-UI 'switch' @('wait 最近更新', 'click 设置', 'click 设备与访问', 'click 更改用途…', 'wait 欢迎使用', 'click 连接端', 'wait 改成连接端？', 'sleep 300', 'shot f2', 'click 改成连接端', 'wait 选择主端', 'wait 正在找家里的主端', 'sleep 500')
+Check '改成连接端后后台停下' (-not (Get-Process ay-core -ErrorAction SilentlyContinue) -and -not (RunKey).'AY-Anime' -and -not (Task))
 
 Write-Host '==== 八、从 2.0 升级 ===='
 Start-Process "$dir\uninstall.exe" -ArgumentList '/S' -Wait; Start-Sleep 6

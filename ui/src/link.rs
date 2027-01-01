@@ -24,16 +24,18 @@ pub struct Prefs {
     pub w: f32,
     pub h: f32,
     pub theme: String, // 空为跟随系统，light、dark
+    pub quit: bool,    // 连接端关掉窗口就完全退出，不留在右下角
+    pub told: bool,    // 已经提醒过它留在右下角
 }
 
 impl Prefs {
     pub fn load() -> Prefs {
         let v = std::fs::read(os::data_dir().join("ui.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).unwrap_or(Value::Null);
         let t = |k: &str| v.s(k).to_string();
-        Prefs { role: t("role"), addr: t("addr"), token: os::unprotect(v.s("token")), host: t("host"), name: t("name"), w: v.f("w") as f32, h: v.f("h") as f32, theme: t("theme") }
+        Prefs { role: t("role"), addr: t("addr"), token: os::unprotect(v.s("token")), host: t("host"), name: t("name"), w: v.f("w") as f32, h: v.f("h") as f32, theme: t("theme"), quit: v.b("quit"), told: v.b("told") }
     }
     pub fn save(&self) {
-        let v = json!({"role": self.role, "addr": self.addr, "token": os::protect(&self.token), "host": self.host, "name": self.name, "w": self.w, "h": self.h, "theme": self.theme});
+        let v = json!({"role": self.role, "addr": self.addr, "token": os::protect(&self.token), "host": self.host, "name": self.name, "w": self.w, "h": self.h, "theme": self.theme, "quit": self.quit, "told": self.told});
         let _ = std::fs::create_dir_all(os::data_dir());
         let p = os::data_dir().join("ui.json");
         let tmp = p.with_extension("tmp");

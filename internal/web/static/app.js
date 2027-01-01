@@ -77,22 +77,23 @@ function page(tab, ...body) {
   $app.replaceChildren(
     h("header.bar", {}, h("div", {},
       h("a.logo", { href: "#/" }, h("img", { src: "icon.svg", alt: "" }), h("span", {}, "AY-Anime")),
-      h("nav", {}, link("", "对话"), link("days", "更新表"), link("shows", "在追"), link("log", "动态"), link("set", "设置")),
+      h("nav", {}, link("", "最近更新"), link("shows", "我的追番"), link("chat", "添加番剧"), link("log", "运行记录"), link("set", "设置")),
       h("div.lights", {},
         light(q.qbError ? "no" : q.qb ? "ok" : "mid", q.qbError ? "qBittorrent 未连接" : "qBittorrent " + q.qb, "#/set/qb"),
         light(tg === "ready" ? "ok" : tg === "error" ? "no" : "mid", tg === "ready" ? "Telegram" : "Telegram 未登录", "#/set/tg"),
         sitesBad > 0 && light("no", sitesBad + " 个资源站连不上", "#/set/source")))),
-    h("main", { class: tab === "" && !route()[1] && "talk" }, body));
+    h("main", { class: tab === "chat" && !route()[1] && "talk" }, body));
 }
 
-function setupList() {
+// must 为 true 时只列不做就下载不了的。
+function setupList(must) {
   const s = S.setup, items = [
     [s.root, "选择保存位置", "视频和字幕都放在这里", "root"],
     [!S.health.qbError && !!S.health.qb, "连接 qBittorrent", S.health.qbError || "正在连接…", "qb"],
-    [S.setup.ai, "接入 AI", "能看图认番、听懂随意的说法、整理字幕来源", "ai"],
-    [S.tg.state === "ready", "登录 Telegram", "没有中文字幕的来源，从字幕频道自动下载", "tg"],
-    [s.password, "设置访问密码", "设好后，家里其他电脑和手机就能打开这个页面", "lan"],
-  ];
+    !must && [S.setup.ai, "接入 AI", "能看图认番、听懂随意的说法、整理字幕来源", "ai"],
+    !must && [S.tg.state === "ready", "登录 Telegram", "没有中文字幕的来源，从字幕频道自动下载", "tg"],
+    !must && [s.password, "设置访问密码", "设好后，家里其他电脑和手机就能打开这个页面", "lan"],
+  ].filter(Boolean);
   if (items.every(x => x[0])) return null;
   return h("section.panel.pad.todo", {}, h("h2", {}, "先完成这几项设置"),
     h("ol", {}, items.map(([ok, t, d, to]) => h("li", { class: ok && "ok" }, h("span.tick", {}, ok ? "✓" : ""),
@@ -104,7 +105,7 @@ function home() {
   if (!document.getElementById("say")) {
     const box = h("textarea", { id: "say", rows: 1, placeholder: "想追什么？可以一行写一部，也可以粘贴图片", "aria-label": "想追什么", oninput: grow, onkeydown: e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); say(); } }, onpaste: e => addPics(e.clipboardData.files, e) });
     const file = h("input", { type: "file", accept: "image/*", multiple: true, hidden: true, onchange: () => { addPics(file.files); file.value = ""; } });
-    page("", h("div"), h("div.log", { id: "log" }), h("form.panel.say", { onsubmit: e => { e.preventDefault(); say(); }, ondragover: e => e.preventDefault(), ondrop: e => addPics(e.dataTransfer.files, e) },
+    page("chat", h("div"), h("div.log", { id: "log" }), h("form.panel.say", { onsubmit: e => { e.preventDefault(); say(); }, ondragover: e => e.preventDefault(), ondrop: e => addPics(e.dataTransfer.files, e) },
       h("div.pics", { id: "pics" }), box,
       h("div.row", {}, file, h("button.btn.slim", { type: "button", onclick: () => file.click() }, "发图片"), h("button.btn.slim", { type: "button", onclick: template }, "给其他 AI 用的范本"),
         h("button.btn.slim", { type: "button", onclick: () => ask("清空对话？", "聊天记录和发过的图片会被删除，在追的番不受影响。", "清空", () => act(() => api("chat/clear", {}))) }, "清空"), h("span.grow"), h("button.btn.main", {}, "发送")), h("div.small.soft", { id: "plan", hidden: true }, "正在使用 ChatGPT 套餐　", usage())));
@@ -149,7 +150,7 @@ async function template() {
 function push(d) {
   if (d.epoch !== epoch) { M.clear(); epoch = d.epoch; }
   for (const m of d.messages || []) M.set(m.id, m);
-  if (route()[0] === "") drawChat();
+  if (route()[0] === "chat") drawChat();
 }
 function drawChat() {
   const log = document.getElementById("log");
@@ -185,25 +186,25 @@ function foundRow(f, i, post) {
     f.state === "pick" && h("div.picks", {}, cs.slice(0, 6).map(x => h("button.pick", { onclick: () => pick(x.id) }, cover(x.image), h("div.grow", {}, h("strong", {}, nm(x)), h("div.small.soft", {}, [x.date, x.platform].filter(Boolean).join(" · ")))))));
 }
 
-// ---- 更新表 ----
+// ---- 最近更新 ----
 function dayRow(r) {
   const st = { ready: ["good", "✓ 可以看了"], sub: ["warn", "还缺字幕"], down: ["", "下载中 " + Math.floor(100 * (r.progress || 0)) + "%"] }[r.state] || ["bad", "出错了"];
-  return h("a.day", { href: "#/show/" + r.show }, h("span.num.small.soft", {}, r.clock), cover(r.image),
+  return h("a.day", { href: "#/show/" + r.show }, h("span.clock", {}, h("span.num", {}, r.clock), r.real && h("small.soft", {}, r.real)), cover(r.image),
     h("div.grow", {}, h("div.cut", {}, r.name), h("div.small.soft", {}, `第 ${r.eps} 集`, r.state === "error" && r.note && " · " + r.note)), h("span.small", { class: st[0] }, st[1]));
 }
 function days() {
   const l = S.days || [];
-  page("days", h("div.narrow", {}, l.length ? l.map(d => h("section.panel.block", {}, h("header", {}, h("h2", {}, d.title), d.ago < 2 && h("span.small.good", {}, d.ago ? "昨天" : "今天")), d.rows.map(dayRow)))
-    : h("section.panel", {}, h("div.empty", {}, "还没有更新记录。每部番最近一次更新的日期和时间会列在这里。")), h("p.small.soft.daynote", {}, S.dayNote, "　", h("a", { href: "#/set/days" }, "调整"))));
+  page("", setupList(true), h("div.narrow", {}, l.length ? l.map(d => h("section.panel.block", {}, h("header", {}, h("h2", {}, d.title), d.ago < 2 && h("span.small.good", {}, d.ago ? "昨天" : "今天")), d.rows.map(dayRow)))
+    : h("section.panel", {}, h("div.empty", {}, "还没有更新。每部番最近一次更新的日期和时间会列在这里。", !S.shows.length && h("p", {}, h("a.btn.main", { href: "#/chat" }, "添加番剧")))), h("p.small.soft.daynote", {}, S.dayNote, "　", h("a", { href: "#/set/days" }, "调整"))));
 }
 
-// ---- 在追 ----
+// ---- 追番列表 ----
 function list() {
   page("shows", h("div.cols", {},
     h("div", {},
-      h("section.panel", {}, S.shows.length ? S.shows.map(showRow) : h("div.empty", {}, "还没有在追的番。到“对话”里说一句想追什么就行。")),
+      h("section.panel", {}, S.shows.length ? S.shows.map(showRow) : h("div.empty", {}, "还没有在追的番。到“添加番剧”里说一句想追什么就行。")),
       S.shows.length > 0 && h("div.legend", {}, [["done", "可以看"], ["nosub", "缺字幕"], ["down", "下载中"], ["wait", "等资源"], ["", "未播出"]].map(([c, t]) => h("span", {}, h("i.cell", { class: c }), t)))),
-    h("aside.panel", {}, h("div.pad", {}, h("h2", {}, "最近动态")), feed(S.events || []))));
+    h("aside.panel", {}, h("div.pad", {}, h("h2", {}, "最近记录")), feed(S.events || []))));
 }
 
 function showRow(s) {
@@ -217,7 +218,7 @@ function showRow(s) {
 }
 
 function feed(list) {
-  if (!list.length) return h("div.empty.small", {}, "暂时没有动态");
+  if (!list.length) return h("div.empty.small", {}, "暂时没有记录");
   return h("ul.feed", {}, list.map(e => h("li", {}, h("time", {}, when(e.time)),
     h("span", { class: { good: "good", warn: "warn", error: "bad" }[e.level] || "" }, (e.show ? `《${e.show}》` : "") + e.text))));
 }
@@ -332,7 +333,7 @@ function browse(input) {
 // ---- 日志 ----
 async function logs() {
   const list = await api("events").catch(() => []);
-  if (route()[0] === "log") page("log", h("section.panel", {}, h("div.pad", {}, h("h2", {}, "日志")), feed(list)));
+  if (route()[0] === "log") page("log", h("section.panel", {}, h("div.pad", {}, h("h2", {}, "运行记录")), feed(list)));
 }
 
 // ---- 设置 ----
@@ -426,15 +427,15 @@ function drawSettings() {
   const autoBox = C.autostart !== undefined && h("label.check", {}, h("input", { type: "checkbox", checked: C.autostart, onchange: e => { C.autostart = e.target.checked; C.autoTouched = true; mark(); } }), h("span", {}, "开机后自动启动"));
 
   page("set", h("div.set", {},
-    h("aside", {}, [["root", "保存位置"], ["days", "更新表"], ["qb", "qBittorrent"], ["source", "来源优先级"], ["sub", "字幕样式"], ["tg", "Telegram"], ["ai", "AI"], ["lan", "设备与访问"], ["net", "网络代理"], ["note", "通知"]].map(([k, t]) => h("a", { href: "#/set/" + k }, t))),
+    h("aside", {}, [["root", "保存位置"], ["days", "最近更新"], ["qb", "qBittorrent"], ["source", "来源优先级"], ["sub", "字幕样式"], ["tg", "Telegram"], ["ai", "AI"], ["lan", "设备与访问"], ["net", "网络代理"], ["note", "通知"]].map(([k, t]) => h("a", { href: "#/set/" + k }, t))),
     h("div", {},
       block("root", "保存位置",
         field("根目录", h("div.pair", {}, rootInput, h("button.btn", { type: "button", onclick: () => browse(rootInput) }, "浏览…")), "只影响之后新追的番"),
         field("文件夹", text("pathTemplate"), "{year}-{month} 是开播季度，例如 2026-10；{title} 是番名"),
         field("文件名", text("fileTemplate"), "视频和字幕用同一个名字，例如 FX 战士久留美 S01E01"),
         autoBox),
-      block("days", "更新表",
-        field("一天算到", (() => { const x = pick("dayEnd", [24, 25, 26, 27, 28, 29, 30].map(n => [n, n === 24 ? "24:00（零点）" : `${n}:00（凌晨 ${n - 24} 点）`])); x.onchange = e => put("dayEnd", +e.target.value); return x; })(), "在这之前更新的都算前一天，例如凌晨 1:30 写成 25:30"),
+      block("days", "最近更新",
+        field("一天算到", (() => { const x = pick("dayEnd", [24, 25, 26, 27, 28, 29, 30].map(n => [n, n === 24 ? "24:00（零点）" : `${n}:00（凌晨 ${n - 24} 点）`])); x.onchange = e => put("dayEnd", +e.target.value); return x; })(), "在这之前更新的都列在前一天，钟点仍写实际时间"),
         field("按哪里的时间", pick("dayZone", [["cst", "北京时间"], ["jst", "日本时间"], ["local", "主端当地时间"]]))),
       block("qb", "qBittorrent",
         h("p.small.soft", {}, "先在 qBittorrent 的“工具 → 选项 → Web UI”里勾选启用，再把那里的端口、用户名和密码填到这里。"),
@@ -586,12 +587,12 @@ async function refresh() {
   if (composing) return;
   S = await api("state");
   const [r, id] = route();
-  if (r === "") home();
+  if (r === "chat") home();
   else if (r === "shows") list();
-  else if (r === "days") days();
   else if (r === "show" && D?.id === id && !document.querySelector("dialog")) await show(id, true);
   else if (r === "log") await logs();
   else if (r === "set") settings.tick?.();
+  else if (r !== "show") days();
 }
 async function go() {
   if (!S) return;
@@ -600,8 +601,8 @@ async function go() {
   else if (r === "log") await logs();
   else if (r === "set") { if (x && document.querySelector(".set")) document.getElementById("s-" + x)?.scrollIntoView(); else await settings(x); }
   else if (r === "shows") { list(); scrollTo(0, 0); }
-  else if (r === "days") { days(); scrollTo(0, 0); }
-  else { home(); scrollTo(0, document.body.scrollHeight); }
+  else if (r === "chat") { home(); scrollTo(0, document.body.scrollHeight); }
+  else { days(); scrollTo(0, 0); }
 }
 addEventListener("hashchange", () => go().catch(e => { console.error(e); toast(e.message); }));
 let stream;

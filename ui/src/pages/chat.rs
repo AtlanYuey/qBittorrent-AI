@@ -23,9 +23,9 @@ pub fn view(a: &mut App) -> El {
     let body = if all.is_empty() {
         col![hello(a)].scroll("hello").grow_h().trbl(0., 24., 20., 24.).just_center()
     } else {
-        col![todo(a), l].gap(22.).trbl(6., 0., 24., 0.).max_w(WIDE).own(At::Center).grow().wrap_scroll("chat")
+        col![todo(a, true), l].gap(22.).trbl(6., 0., 24., 0.).max_w(WIDE).own(At::Center).grow().wrap_scroll("chat")
     };
-    col![bar(a, "对话", tools), body, composer(a)]
+    col![bar(a, "添加番剧", tools), body, composer(a)]
 }
 
 impl El {
@@ -39,8 +39,8 @@ impl El {
     }
 }
 
-/// 还没完成的设置，点一下就去。
-pub fn todo(a: &App) -> Option<El> {
+/// 还没完成的设置，点一下就去。`all` 为 false 时只列不做就下载不了的。
+pub fn todo(a: &App, all: bool) -> Option<El> {
     let t = a.ui.theme;
     let s = &a.state;
     if s.is_null() {
@@ -56,10 +56,10 @@ pub fn todo(a: &App) -> Option<El> {
     if !s.at("health").s("qbError").is_empty() {
         add(Icon::Download, "连接 qBittorrent", s.at("health").s("qbError"), settings::QB);
     }
-    if !s.at("setup").b("ai") {
+    if all && !s.at("setup").b("ai") {
         add(Icon::Spark, "接入 AI", "能看图认番、听懂随意的说法、整理字幕来源", settings::AI);
     }
-    if !["ready", "connecting"].contains(&s.at("tg").s("state")) {
+    if all && !["ready", "connecting"].contains(&s.at("tg").s("state")) {
         add(Icon::Send, "登录 Telegram", "没有中文字幕的来源，要从字幕频道找", settings::TG);
     }
     (!l.is_empty()).then(|| group(&t, l))
@@ -67,7 +67,7 @@ pub fn todo(a: &App) -> Option<El> {
 
 fn hello(a: &mut App) -> El {
     let t = a.ui.theme;
-    let tile = |i: Icon, title: &str, note: &str, f: fn(&mut App)| col![icon(i, 24., t.accent), text(title).semi(), dim(&t, note)].gap(6.).pad(16.).r(13.).bg(t.card).line(t.line).over(t.hover).grow().own(At::Stretch).on(f);
+    let tile = |i: Icon, title: &str, note: &str, f: fn(&mut App)| col![icon(i, 24., t.accent), text(title).semi(), dim(&t, note)].gap(6.).pad(16.).r(8.).bg(t.card).line(t.line).over(t.hover).grow().own(At::Stretch).on(f);
     col![
         logo(64.).own(At::Center),
         text("想追什么？").px(24.).semi().mid(),
@@ -77,7 +77,7 @@ fn hello(a: &mut App) -> El {
             tile(Icon::Chat, "直接说", "比如“我要追 FX 战士久留美”，也可以一行写一部", |a| a.focus("say")),
             tile(Icon::Text, "让别的 AI 看图", "复制范本给你常用的 AI，把它的回答粘贴回来", template),
         ].gap(12.).trbl(16., 0., 6., 0.),
-        todo(a),
+        todo(a, true),
     ].gap(8.).max_w(WIDE).own(At::Center).grow()
 }
 
@@ -116,7 +116,7 @@ fn thumb(a: &mut App, id: &str, single: bool) -> El {
         _ => (120., 120.),
     };
     let full = id.to_string();
-    img(key, Fit::Cover).size(w, h).r(12.).bg(t.fill).line(t.line).on(move |a| photo(a, &full))
+    img(key, Fit::Cover).size(w, h).r(8.).bg(t.fill).line(t.line).on(move |a| photo(a, &full))
 }
 
 fn photo(a: &mut App, id: &str) {
@@ -152,7 +152,7 @@ fn mine(a: &mut App, m: &Value) -> El {
                 os::set_clip(&copy);
                 a.toast("已复制");
             }).reveal(),
-            text(s).color(t.text).lh(22.).max_w(560.).pads(9., 15.).r(17.).bg(t.tint),
+            text(s).color(t.text).lh(22.).max_w(560.).pads(9., 15.).r(8.).bg(t.fill),
         ].gap(6.).own(At::End).group()
     });
     col![pics, bubble].gap(6.)
@@ -203,7 +203,7 @@ fn reply(a: &mut App, m: &Value) -> El {
                 card(&t).pad(14.).gap(10.).kids(vec![
                     text(format!("确定不再追《{name}》吗？")),
                     row![
-                        bad_btn(&t, "不追了").on(move |a| ask(a, &format!("不再追《{n2}》？"), "", "不追了", true, Some("同时删除已下载的视频和字幕"), move |a, files| send(a, true, files))),
+                        bad_btn("不追了").on(move |a| ask(a, &format!("不再追《{n2}》？"), "", "不追了", true, Some("同时删除已下载的视频和字幕"), move |a, files| send(a, true, files))),
                         btn(&t, "继续追").on(move |a| send(a, false, false)),
                     ].gap(8.),
                 ])
@@ -323,7 +323,7 @@ fn found_row(a: &mut App, id: i64, i: usize, f: &Value) -> El {
         let l: Vec<El> = choices.iter().take(6).map(|c| {
             let s = c.i("id");
             row![cover(&t, c.s("image"), 32., 45., 4.), col![text(name(c)).px(13.).lines(1), text(format!("{} {}", c.s("date"), c.s("platform"))).px(12.).color(t.soft).lines(1)].w(168.)]
-                .gap(9.).pad(7.).r(9.).bg(t.page).line(t.line).over(t.hover).on(move |a| choose(a, s))
+                .gap(9.).pad(7.).r(6.).bg(t.page).line(t.line).over(t.hover).on(move |a| choose(a, s))
         }).collect();
         row![l].gap(8.).wrap().trbl(0., 0., 4., 50.)
     });
@@ -353,10 +353,10 @@ fn composer(a: &mut App) -> El {
         row![solid(Icon::Stop, 16., t.on_accent)].bg(t.accent).on(|a| a.act("/api/chat/stop", json!({}), "")).tip("停止")
     } else {
         row![if busy { spin(15., t.on_accent) } else { icon(Icon::Up, 17., if ready { t.on_accent } else { t.faint }) }].bg(if ready { t.accent } else { t.fill }).on(|a| a.say()).tip("发送（回车）")
-    }.size(32., 32.).r(16.).middle().own(At::End).name("keep-send");
+    }.size(32., 32.).r(4.).middle().own(At::End).name("keep-send");
     let hint = if a.state.at("setup").b("ai") { "说说想追什么，或者粘贴、拖入图片" } else { "输入番名，例如：我要追 FX 战士久留美" };
     let line = row![
-        row![icon(Icon::Photo, 19., t.soft)].size(32., 32.).r(16.).over(t.hover).middle().own(At::End).tip("添加图片").name("keep-pic").on(pick_images),
+        row![icon(Icon::Photo, 19., t.soft)].size(32., 32.).r(4.).over(t.hover).middle().own(At::End).tip("添加图片").name("keep-pic").on(pick_images),
         field("say").multi(9).px(14.5).hint(hint).enter(|a| a.say()).grow().trbl(5., 4., 5., 4.),
         send
     ].gap(4.);
@@ -368,7 +368,7 @@ fn composer(a: &mut App) -> El {
         row![solid(Icon::ChatGpt, 12., t.faint), text("正在使用 ChatGPT 套餐").px(12.).color(t.faint).lines(1), link(&t, "管理用量", |_| os::open(super::ai::USAGE)).px(12.)].gap(6.).middle().trbl(0., 0., 10., 0.)
     });
     let has = plan.is_some();
-    let bar = col![(!pics.is_empty()).then(|| row![pics].gap(8.).wrap().trbl(6., 6., 4., 6.)), line].gap(2.).pad(6.).r(22.).bg(t.card).line(edge).shade(7.).max_w(WIDE).own(At::Center).grow();
+    let bar = col![(!pics.is_empty()).then(|| row![pics].gap(8.).wrap().trbl(6., 6., 4., 6.)), line].gap(2.).pad(6.).r(8.).bg(t.card).line(edge).shade(7.).max_w(WIDE).own(At::Center).grow();
     col![col![bar].trbl(4., 24., if has { 8. } else { 18. }, 24.), plan]
 }
 
@@ -385,7 +385,7 @@ pub fn template(a: &mut App) {
             Some(Ok(s)) => {
                 let s = s.clone();
                 let c = s.clone();
-                col![col![text(s).px(12.5).color(t.soft)].scroll("tpl").h(170.).pad(12.).r(9.).bg(t.fill), row![main_btn(&t, "复制范本").on(move |a| {
+                col![col![text(s).px(12.5).color(t.soft)].scroll("tpl").h(170.).pad(12.).r(6.).bg(t.fill), row![main_btn(&t, "复制范本").on(move |a| {
                     os::set_clip(&c);
                     a.toast("范本已复制，把它和图片一起发给你的 AI");
                 })]].gap(10.)
@@ -400,7 +400,7 @@ pub fn template(a: &mut App) {
             step("1", "复制范本，和图片一起发给你常用的 AI"),
             body,
             step("2", "把它的回答粘贴到这里"),
-            field("reply").multi(6).hint("AY-ANIME v1 …").pads(8., 11.).r(9.).bg(t.field).line(t.line).min_h(96.),
+            field("reply").multi(6).hint("AY-ANIME v1 …").pads(8., 11.).r(4.).bg(t.field).line(t.line).min_h(96.),
         ].gap(12.), vec![btn(&t, "关闭").on(|a| a.close()), main_btn(&t, "识别").disabled(!ready).on(|a| {
             let s = a.val("reply").to_string();
             a.close();

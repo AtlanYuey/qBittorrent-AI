@@ -73,7 +73,7 @@ func (c Config) Sites() []source.Site {
 	return slices.DeleteFunc(c.AllSites(), func(s source.Site) bool { return slices.Contains(c.SitesOff, s.Name) })
 }
 
-// Zone 返回更新表用的时区。
+// Zone 返回“最近更新”用的时区。
 func (c Config) Zone() *time.Location {
 	switch c.DayZone {
 	case "jst":
@@ -113,7 +113,7 @@ type Config struct {
 	Upgrade     bool     `json:"upgrade"`     // 主源补发后换回主源
 	PollMinutes int      `json:"pollMinutes"` // 平时的检查间隔
 
-	DayZone string `json:"dayZone"` // 更新表按哪里的时间：cst、jst、local
+	DayZone string `json:"dayZone"` // “最近更新”按哪里的时间：cst、jst、local
 	DayEnd  int    `json:"dayEnd"`  // 一天算到几点，24～30，例如 26 表示凌晨 2 点前都算前一天
 
 	SeedRatio float64 `json:"seedRatio"` // <0 不限制

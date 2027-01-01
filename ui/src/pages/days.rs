@@ -1,4 +1,4 @@
-//! 更新表：在追的番按最近一次更新的日期往下排，每部只出现一次。
+//! 最近更新：在追的番按最近一次更新的日期往下排，每部只出现一次。
 use super::*;
 use crate::theme::Theme;
 use serde_json::Value;
@@ -17,7 +17,8 @@ fn line_of(t: &Theme, r: &Value) -> El {
     let id = r.s("show").to_string();
     let note = if r.s("state") == "error" { r.s("note") } else { "" };
     row![
-        text(r.s("clock")).px(13.).color(t.soft).lines(1).w(44.),
+        // 钟点写真实的；凌晨的算在前一天里，下面注明实际是几号。
+        col![text(r.s("clock")).px(13.5).color(t.text).lines(1), (!r.s("real").is_empty()).then(|| text(r.s("real")).px(11.).lh(14.).color(t.faint).lines(1))].w(52.),
         cover(t, r.s("image"), 30., 42., 4.),
         col![
             text(r.s("name")).lines(1),
@@ -32,9 +33,12 @@ pub fn view(a: &mut App) -> El {
     let s = a.state.clone();
     let days = s.l("days");
     let set = row![dim(&t, s.s("dayNote")).lines(1), link(&t, "调整", |a| a.settings(settings::GENERAL)).px(12.5)].gap(9.);
-    let top = bar(a, "更新表", vec![set]);
+    let top = bar(a, "最近更新", vec![set]);
+    let need = chat::todo(a, false);
     if days.is_empty() {
-        return col![top, col![empty(&t, Icon::Days, "还没有更新记录", "每部番最近一次更新的日期和时间会列在这里")].grow_h().just_mid()];
+        let e = empty(&t, Icon::Days, "还没有更新", "每部番最近一次更新的日期和时间会列在这里");
+        let add = s.l("shows").is_empty().then(|| row![main_btn(&t, "添加番剧").on(|a| a.go(Page::Chat))].middle());
+        return col![top, col![need.map(|n| n.max_w(820.).own(At::Center)), col![e, add].grow_h().just_mid()].grow_h().trbl(4., 24., 24., 24.)];
     }
     let list: Vec<El> = days.iter().map(|d| {
         let near = match d.i("ago") {
@@ -45,5 +49,5 @@ pub fn view(a: &mut App) -> El {
         let title = row![text(d.s("title")).px(15.).semi().lines(1), text(near).px(12.5).color(t.accent).lines(1)].gap(9.).trbl(0., 2., 0., 2.);
         col![title, group(&t, d.l("rows").iter().map(|r| line_of(&t, r)).collect())].gap(8.)
     }).collect();
-    col![top, col![col![list].gap(20.).max_w(820.).own(At::Center).grow()].scroll("days").grow_h().trbl(4., 24., 24., 24.)]
+    col![top, col![col![need, list].gap(20.).max_w(820.).own(At::Center).grow()].scroll("days").grow_h().trbl(4., 24., 24., 24.)]
 }

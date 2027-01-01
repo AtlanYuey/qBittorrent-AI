@@ -97,6 +97,13 @@ pub fn dark() -> bool {
     }
     v == 0
 }
+/// 系统的强调色：浅色模式用深一档的，深色模式用浅两档的，和 WinUI 一样。
+pub fn accent() -> Option<(u32, u32)> {
+    let (mut v, mut n) = ([0u8; 32], 32u32);
+    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent"), w!("AccentPalette"), RRF_RT_REG_BINARY, None, Some(v.as_mut_ptr() as _), Some(&mut n)) };
+    let c = |i: usize| (v[i * 4] as u32) << 16 | (v[i * 4 + 1] as u32) << 8 | v[i * 4 + 2] as u32;
+    (r.is_ok() && n == 32).then(|| (c(4), c(1)))
+}
 pub fn start_core() -> std::result::Result<(), String> {
     let p = exe_dir().join("ay-core.exe");
     if !p.exists() {
@@ -108,6 +115,49 @@ pub fn start_core() -> std::result::Result<(), String> {
         c.arg("--data").arg(d);
     }
     c.current_dir(exe_dir()).creation_flags(0x8).spawn().map(|_| ()).map_err(|e| format!("后台程序启动失败：{e}"))
+}
+// ---- 连接端的右下角图标，见 tray.rs ----
+fn tray_window() -> Option<HWND> {
+    unsafe { FindWindowW(w!("AYAnimeTray"), None).ok() }
+}
+/// 让右下角的图标出现或收起。
+pub fn tray(on: bool) {
+    match tray_window() {
+        Some(h) if !on => unsafe {
+            let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
+        },
+        None if on => {
+            let _ = std::process::Command::new(exe_dir().join("ay-tray.exe")).current_dir(exe_dir()).creation_flags(0x8).spawn();
+        }
+        _ => {}
+    }
+}
+/// 告诉用户窗口收到右下角了，返回图标在不在。
+pub fn tray_hint() -> bool {
+    tray_window().is_some_and(|h| unsafe { PostMessageW(Some(h), WM_APP + 2, WPARAM(0), LPARAM(0)) }.is_ok())
+}
+/// 读取或设置连接端的图标在登录时出现。主端的开机自启由后台程序管。
+pub fn tray_login(set: Option<bool>) -> bool {
+    let (key, name) = (w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run"), w!("AY-Anime"));
+    unsafe {
+        let mut b = [0u16; 600];
+        let mut n = size_of_val(&b) as u32;
+        let r = RegGetValueW(HKEY_CURRENT_USER, key, name, RRF_RT_REG_SZ, None, Some(b.as_mut_ptr() as _), Some(&mut n));
+        let now = r.is_ok() && String::from_utf16_lossy(&b).contains("ay-tray.exe");
+        match set {
+            Some(true) => {
+                let v: Vec<u16> = format!("\"{}\"", exe_dir().join("ay-tray.exe").display()).encode_utf16().chain([0]).collect();
+                RegSetKeyValueW(HKEY_CURRENT_USER, key, name, REG_SZ.0, Some(v.as_ptr() as _), v.len() as u32 * 2).is_ok()
+            }
+            Some(false) => {
+                if now {
+                    let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, key, name);
+                }
+                false
+            }
+            None => now,
+        }
+    }
 }
 pub fn open(s: &str) {
     unsafe {

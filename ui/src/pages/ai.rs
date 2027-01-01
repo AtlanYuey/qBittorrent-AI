@@ -37,7 +37,7 @@ pub fn signed(a: &mut App, v: &Value) {
 /// 按 OpenAI 的样式要求：黑底或白底，带标志。
 fn sign_btn(t: &Theme, label: &str) -> El {
     let (bg, fg) = if t.dark { (rgb(0xffffff), rgb(0x0d0d0d)) } else { (rgb(0x0d0d0d), rgb(0xffffff)) };
-    row![solid(Icon::ChatGpt, 16., fg), text(label).lines(1).semi().color(fg)].gap(8.).trbl(0., 16., 0., 13.).h(34.).r(9.).bg(bg).over(fg.a(0.12)).middle()
+    row![solid(Icon::ChatGpt, 16., fg), text(label).lines(1).semi().color(fg)].gap(8.).trbl(0., 16., 0., 13.).h(34.).r(4.).bg(bg).over(fg.a(0.12)).middle()
 }
 
 /// 用 ChatGPT 账号登录的入口，或者正在等浏览器里登录完。
@@ -47,7 +47,7 @@ fn plan(a: &mut App) -> El {
         let (url, open) = (l.url.clone(), l.paste);
         let mut rows: Vec<El> = vec![row![spin(18., t.soft), col![text("在浏览器里登录 ChatGPT").semi(), dim(&t, "登录并允许使用套餐后，这里会自动继续")].gap(1.).grow(), btn(&t, "重新打开").on(move |_| os::open(&url)), btn(&t, "取消").on(|a| if a.ai.id.is_empty() { a.ai.login = None } else { close(a) })].gap(10.)];
         if open {
-            rows.push(row![field("ai:back").hint("粘贴 http://127.0.0.1 开头的网址").pads(8., 12.).r(9.).bg(t.field).line(t.line).grow().enter(signin::paste), wait(main_btn(&t, "确定").h(36.), a.is_busy("ai:back"), &t).on(signin::paste)].gap(8.));
+            rows.push(row![field("ai:back").hint("粘贴 http://127.0.0.1 开头的网址").pads(8., 12.).r(4.).bg(t.field).line(t.line).grow().enter(signin::paste), wait(main_btn(&t, "确定").h(36.), a.is_busy("ai:back"), &t).on(signin::paste)].gap(8.));
         } else {
             rows.push(row![link(&t, "登录后页面打不开？", |a| {
                 if let Some(l) = &mut a.ai.login {
@@ -220,7 +220,7 @@ pub fn view(a: &mut App) -> El {
     let p = a.ai.provider.clone();
     let custom = p.as_ref().is_some_and(|p| p.s("id") == "custom");
     let gpt = p.as_ref().is_some_and(|p| p.s("id") == GPT);
-    let key = field("ai:key").pass().hint(if p.as_ref().is_some_and(|p| saved(a, p.s("id"))) { "已保存密钥，要换才填" } else { "粘贴 API 密钥，会自动认出是哪家" }).pads(8., 12.).r(9.).bg(t.field).line(t.line).grow().enter(|a| if a.ai.provider.is_some() { models(a) });
+    let key = field("ai:key").pass().hint(if p.as_ref().is_some_and(|p| saved(a, p.s("id"))) { "已保存密钥，要换才填" } else { "粘贴 API 密钥，会自动认出是哪家" }).pads(8., 12.).r(4.).bg(t.field).line(t.line).grow().enter(|a| if a.ai.provider.is_some() { models(a) });
     let mut l: Vec<El> = vec![];
     if has && a.ai.login.is_none() {
         l.push(row![text(if a.ai.id.is_empty() { "再加一个 AI" } else { "更换" }).px(15.).semi().grow(), btn(&t, "取消").on(close)]);
@@ -258,7 +258,7 @@ pub fn view(a: &mut App) -> El {
             }),
         ].gap(9.));
         if custom {
-            l.push(row![field("ai:base").hint("接口地址，例如 https://api.example.com/v1").pads(8., 12.).r(9.).bg(t.field).line(t.line).grow().enter(models), main_btn(&t, "读取模型").h(36.).on(models)].gap(8.));
+            l.push(row![field("ai:base").hint("接口地址，例如 https://api.example.com/v1").pads(8., 12.).r(4.).bg(t.field).line(t.line).grow().enter(models), main_btn(&t, "读取模型").h(36.).on(models)].gap(8.));
         }
         l.push(model_list(a));
         if gpt && matches!(a.ai.models, Some(Err(_))) {
@@ -284,7 +284,7 @@ pub fn view(a: &mut App) -> El {
 use crate::theme::Theme;
 fn chip(t: &Theme, p: Value) -> El {
     let n = p.s("name").to_string();
-    row![text(n).px(13.).lines(1)].pads(0., 13.).h(32.).r(9.).bg(t.card).line(t.line).over(t.hover).on(move |a| choose(a, p.clone()))
+    row![text(n).px(13.).lines(1)].pads(0., 13.).h(32.).r(4.).bg(t.card).line(t.line).over(t.hover).on(move |a| choose(a, p.clone()))
 }
 
 fn all(a: &mut App) -> El {
@@ -298,7 +298,7 @@ fn all(a: &mut App) -> El {
     let title = |s: &str| text(s).px(12.).semi().color(t.faint);
     let custom = chip(&t, json!({"id": "custom", "name": "自定义接口", "kind": "openai"}));
     col![
-        row![icon(Icon::Search, 15., t.faint), field("ai:find").hint("搜索服务商").grow()].gap(8.).pads(6., 11.).r(9.).bg(t.field).line(t.line),
+        row![icon(Icon::Search, 15., t.faint), field("ai:find").hint("搜索服务商").grow()].gap(8.).pads(6., 11.).r(4.).bg(t.field).line(t.line),
         col![
             none,
             (!top.is_empty()).then(|| title("常用")), row![top, custom].gap(8.).wrap(),
@@ -333,12 +333,12 @@ fn model_list(a: &mut App) -> El {
     }).collect();
     let n = l.len();
     let none = rows.is_empty().then(|| row![dim(&t, "没有匹配的模型")].pad(14.));
-    let find = (n > 8).then(|| row![icon(Icon::Search, 15., t.faint), field("ai:model").hint(&format!("在 {n} 个模型里搜索")).grow()].gap(8.).pads(6., 11.).r(9.).bg(t.field).line(t.line));
+    let find = (n > 8).then(|| row![icon(Icon::Search, 15., t.faint), field("ai:model").hint(&format!("在 {n} 个模型里搜索")).grow()].gap(8.).pads(6., 11.).r(4.).bg(t.field).line(t.line));
     let h = (rows.len() as f32 * 38.).clamp(40., 266.);
     col![
         text("点一下要用的模型。选能看图的，就可以直接发图给它认番。").px(13.).color(t.soft),
         find,
-        col![col![rows, none].scroll("ai:models").h(h)].bg(t.card).r(11.).line(t.line).clip()
+        col![col![rows, none].scroll("ai:models").h(h)].bg(t.card).r(8.).line(t.line).clip()
     ].gap(10.)
 }
 
@@ -428,6 +428,6 @@ fn list(a: &mut App) -> El {
     col![
         group(&t, rows),
         group(&t, more),
-        blind.then(|| tip(&t, Icon::Photo, t.warn, "这里的模型都看不了图。发图认番要再加一个标着“能看图”的，或者用对话页右上角的范本，让别的 AI 帮忙看。")),
+        blind.then(|| tip(&t, Icon::Photo, t.warn, "这里的模型都看不了图。发图认番要再加一个标着“能看图”的，或者用“添加番剧”页右上角的范本，让别的 AI 帮忙看。")),
     ].gap(12.)
 }

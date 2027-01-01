@@ -1,13 +1,18 @@
 [package]
 name = "ay-anime"
-version = "2.3.0"
+version = "2.4.0"
 edition = "2024"
+default-run = "AY-Anime"
 publish = false
 description = "AY-Anime 的原生界面"
 
 [[bin]]
 name = "AY-Anime"
 path = "src/main.rs"
+
+[[bin]]
+name = "ay-tray"
+path = "src/tray.rs"
 
 [dependencies]
 serde_json = "1"

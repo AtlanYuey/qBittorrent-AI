@@ -1,4 +1,4 @@
-//! 动态：程序做过的每一件事。
+//! 运行记录：程序做过的每一件事。
 use super::*;
 
 pub fn view(a: &mut App) -> El {
@@ -27,9 +27,9 @@ pub fn view(a: &mut App) -> El {
         ].gap(11.).pads(9., 14.));
     }
     let body = if rows.is_empty() {
-        empty(&t, Icon::Pulse, if a.alerts { "没有需要留意的事" } else { "还没有动态" }, "找到资源、下载完成、配好字幕、换来源时，都会记在这里")
+        empty(&t, Icon::Pulse, if a.alerts { "没有需要留意的事" } else { "还没有记录" }, "找到资源、下载完成、配好字幕、换来源时，都会记在这里")
     } else {
         group(&t, rows)
     };
-    col![bar(a, "动态", vec![seg.own(At::Center)]), col![body.max_w(820.).own(At::Center).grow()].scroll("events").grow_h().trbl(4., 24., 24., 24.)]
+    col![bar(a, "运行记录", vec![seg.own(At::Center)]), col![body.max_w(820.).own(At::Center).grow()].scroll("events").grow_h().trbl(4., 24., 24., 24.)]
 }

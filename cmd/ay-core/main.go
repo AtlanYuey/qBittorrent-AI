@@ -28,10 +28,14 @@ var version = "dev"
 
 func main() {
 	tray := flag.Bool("tray", false, "启动后不打开界面")
+	watch := flag.Bool("watch", false, "由开机启动任务启动：已经在运行，或者用户自己退出过，就什么也不做")
 	data := flag.String("data", "", "数据文件夹")
 	port := flag.Int("port", 0, "临时使用的端口")
 	flag.Parse()
-	if err := run(*tray, *data, *port); err != nil {
+	if *watch && desktop.QuitByUser() {
+		return
+	}
+	if err := run(*tray || *watch, *data, *port); err != nil {
 		log.Print(err)
 		desktop.Alert("AY-Anime 无法启动：\n\n" + err.Error())
 		os.Exit(1)

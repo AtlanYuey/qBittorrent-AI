@@ -34,7 +34,7 @@ func Run(a App) {
 const Supported = false
 
 // Autostart 在非 Windows 上不可用。
-func Autostart(*bool) bool { return false }
+func Autostart(*bool) (on, guard bool) { return false, false }
 
 // StartQB 在非 Windows 上不可用。
 func StartQB() bool { return false }
@@ -47,6 +47,9 @@ func OldRunning() bool { return false }
 
 // Quit 让 Run 返回。
 func Quit() { _ = syscall.Kill(os.Getpid(), syscall.SIGTERM) }
+
+// QuitByUser 在非 Windows 上不可用。
+func QuitByUser() bool { return false }
 
 // TakeOverAutostart 在非 Windows 上不可用。
 func TakeOverAutostart() {}

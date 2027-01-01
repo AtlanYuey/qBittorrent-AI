@@ -42,8 +42,8 @@ var static embed.FS
 // Server 是网页服务。
 type Server struct {
 	Version string
-	// Autostart 读取或设置开机自启，非 Windows 上为 nil。
-	Autostart func(set *bool) bool
+	// Autostart 读取或设置开机自启，非 Windows 上为 nil。guard 表示意外停掉时会自动重新启动。
+	Autostart func(set *bool) (on, guard bool)
 	// Exit 让后台程序退出。
 	Exit func()
 
@@ -796,7 +796,7 @@ func (s *Server) public(r *http.Request) any {
 	}
 	m["atHost"] = s.atHost(r)
 	if s.Autostart != nil {
-		m["autostart"] = s.Autostart(nil)
+		m["autostart"], m["guard"] = s.Autostart(nil)
 	}
 	return m
 }

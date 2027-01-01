@@ -1,4 +1,4 @@
-//! 配色，分浅色和深色。
+//! 配色，分浅色和深色。中性色取自 WinUI 的标准色板，强调色跟随 Windows 里选的颜色。
 use crate::gfx::*;
 
 #[derive(Clone, Copy)]
@@ -10,6 +10,7 @@ pub struct Theme {
     pub float: Color, // 弹窗、菜单
     pub field: Color,
     pub line: Color,
+    pub edge: Color, // 输入框底边
     pub text: Color,
     pub soft: Color,
     pub faint: Color,
@@ -17,57 +18,76 @@ pub struct Theme {
     pub on_accent: Color,
     pub tint: Color, // 强调色的浅底
     pub hover: Color,
-    pub fill: Color, // 普通按钮
+    pub ctl: Color,  // 普通按钮
+    pub fill: Color, // 进度条底、占位图
     pub good: Color,
     pub warn: Color,
     pub bad: Color,
     pub shade: f32,
 }
 
-pub fn light(glass: bool) -> Theme {
+/// 窗口的底色。侧栏有云母材质时只盖一半，没有时就是它。
+pub fn base(dark: bool) -> Color {
+    if dark { rgb(0x202020) } else { rgb(0xf3f3f3) }
+}
+
+/// `accent` 是系统的强调色：浅色模式用的和深色模式用的，读不到时用 Windows 默认的蓝色。
+pub fn light(glass: bool, accent: Option<(u32, u32)>) -> Theme {
+    let ac = rgb(accent.map_or(0x0067c0, |x| x.0));
     Theme {
         dark: false,
-        side: rgb(0xe9edee).a(if glass { 0.72 } else { 1. }),
-        page: rgb(0xfbfcfc),
+        side: base(false).a(if glass { 0.5 } else { 1. }),
+        page: rgb(0xf9f9f9),
         card: rgb(0xffffff),
-        float: rgb(0xffffff),
+        float: rgb(0xfcfcfc),
         field: rgb(0xffffff),
-        line: rgb(0x0f2a28).a(0.11),
-        text: rgb(0x1a2221),
-        soft: rgb(0x5b6766),
-        faint: rgb(0x8b9695),
-        accent: rgb(0x0c8577),
-        on_accent: rgb(0xffffff),
-        tint: rgb(0x0c8577).a(0.11),
-        hover: rgb(0x0f2a28).a(0.055),
-        fill: rgb(0x0f2a28).a(0.07),
-        good: rgb(0x1a8a4c),
-        warn: rgb(0xa86200),
-        bad: rgb(0xc93a32),
+        line: rgb(0).a(0.085),
+        edge: rgb(0).a(0.45),
+        text: rgb(0x1b1b1b),
+        soft: rgb(0x606060),
+        faint: rgb(0x8c8c8c),
+        accent: ac,
+        on_accent: ink_on(ac),
+        tint: ac.a(0.1),
+        hover: rgb(0).a(0.04),
+        ctl: rgb(0xffffff).a(0.7),
+        fill: rgb(0).a(0.06),
+        good: rgb(0x0f7b0f),
+        warn: rgb(0x9d5d00),
+        bad: rgb(0xc42b1c),
         shade: 1.,
     }
 }
 
-pub fn dark(glass: bool) -> Theme {
+pub fn dark(glass: bool, accent: Option<(u32, u32)>) -> Theme {
+    let ac = rgb(accent.map_or(0x4cc2ff, |x| x.1));
     Theme {
         dark: true,
-        side: rgb(0x20282a).a(if glass { 0.68 } else { 1. }),
-        page: rgb(0x181d1e),
-        card: rgb(0x212829),
-        float: rgb(0x293132),
-        field: rgb(0x151a1b),
-        line: rgb(0xffffff).a(0.1),
-        text: rgb(0xecf1f0),
-        soft: rgb(0xa5b1af),
-        faint: rgb(0x778583),
-        accent: rgb(0x2fbfac),
-        on_accent: rgb(0x06211d),
-        tint: rgb(0x2fbfac).a(0.17),
-        hover: rgb(0xffffff).a(0.065),
+        side: base(true).a(if glass { 0.5 } else { 1. }),
+        page: rgb(0x272727),
+        card: rgb(0x323232),
+        float: rgb(0x2c2c2c),
+        field: rgb(0x1e1e1e).a(0.7),
+        line: rgb(0xffffff).a(0.083),
+        edge: rgb(0xffffff).a(0.545),
+        text: rgb(0xffffff),
+        soft: rgb(0xcfcfcf),
+        faint: rgb(0x999999),
+        accent: ac,
+        on_accent: ink_on(ac),
+        tint: ac.a(0.15),
+        hover: rgb(0xffffff).a(0.06),
+        ctl: rgb(0xffffff).a(0.07),
         fill: rgb(0xffffff).a(0.1),
-        good: rgb(0x55c98a),
-        warn: rgb(0xe9ab4c),
-        bad: rgb(0xf0827a),
+        good: rgb(0x6ccb5f),
+        warn: rgb(0xfce100),
+        bad: rgb(0xff99a4),
         shade: 2.2,
     }
+}
+
+/// 写在强调色上的字用黑还是白，哪个清楚用哪个。
+fn ink_on(c: Color) -> Color {
+    let f = |x: f32| if x <= 0.04045 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) };
+    if 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b) > 0.22 { rgb(0) } else { rgb(0xffffff) }
 }

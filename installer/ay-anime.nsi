@@ -1,4 +1,4 @@
-﻿; AY-Anime 安装程序。由 build.sh 调用：makensis -DVERSION=2.3.0 -DBIN=文件夹 -DOUT=...
+﻿; AY-Anime 安装程序。由 build.sh 调用：makensis -DVERSION=2.4.0 -DBIN=文件夹 -DOUT=...
 ; 装过 1.x（追番助手）的电脑会直接转换过来，不用先卸载。
 Unicode true
 SetCompressor /SOLID lzma
@@ -33,6 +33,8 @@ Var Old      ; 1.x 的安装位置，没装过为空
 Var Restart  ; 安装前后台程序正在运行，装完要接着运行
 Var Desk     ; 1.x 在桌面放了图标
 Var Hello
+Var Tray     ; 连接端的托盘图标正在运行
+Var Hold     ; 安装期间占着的互斥体
 
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${ICON}"
@@ -97,6 +99,11 @@ Function Launch
 FunctionEnd
 
 !macro Stop
+  ; 请连接端的托盘图标自己收起来。
+  FindWindow $0 "AYAnimeTray"
+  ${If} $0 P<> 0
+    SendMessage $0 ${WM_CLOSE} 0 0 /TIMEOUT=2000
+  ${EndIf}
   ; 先请界面自己关，它会记住窗口大小。
   nsExec::Exec 'taskkill /IM AY-Anime.exe'
   Pop $0
@@ -104,6 +111,8 @@ FunctionEnd
   nsExec::Exec 'taskkill /F /IM AY-Anime.exe'
   Pop $0
   nsExec::Exec 'taskkill /F /IM ay-core.exe'
+  Pop $0
+  nsExec::Exec 'taskkill /F /IM ay-tray.exe'
   Pop $0
 !macroend
 
@@ -114,13 +123,21 @@ FunctionEnd
 
 Section "${NAME}" SecMain
   SectionIn RO
+  FindWindow $0 "AYAnimeTray"
+  ${If} $0 P<> 0
+    StrCpy $Tray 1
+  ${EndIf}
   !insertmacro Stop
+  ; 替换文件期间占住后台程序的互斥体，免得开机启动任务这时把它拉起来。
+  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\AYAnimeCore") p .r1'
+  StrCpy $Hold $1
   nsExec::Exec 'taskkill /F /IM ZhuiFan.exe'
   Pop $0
   Sleep 800
   SetOutPath "$INSTDIR"
   File "/oname=AY-Anime.exe" "${BIN}${S}AY-Anime.exe"
   File "/oname=ay-core.exe" "${BIN}${S}ay-core.exe"
+  File "/oname=ay-tray.exe" "${BIN}${S}ay-tray.exe"
   SetOutPath "$INSTDIR\fonts"
   File "/oname=AtlanYueySansSC-Regular.ttf" "${BIN}${S}fonts${S}AtlanYueySansSC-Regular.ttf"
   File "/oname=AtlanYueySansSC-SemiBold.ttf" "${BIN}${S}fonts${S}AtlanYueySansSC-SemiBold.ttf"
@@ -203,9 +220,13 @@ Section "-收尾"
   ${If} $Desk == 1
     CreateShortcut "$DESKTOP\${NAME}.lnk" "$INSTDIR\AY-Anime.exe"
   ${EndIf}
+  System::Call 'kernel32::CloseHandle(p $Hold)'
   ; 安装前后台程序在运行的话，装好后马上接着运行，不用等下次开机。
   ${If} $Restart == 1
     Exec '"$WINDIR\explorer.exe" "$INSTDIR\ay-core.lnk"'
+  ${EndIf}
+  ${If} $Tray == 1
+    Exec '"$WINDIR\explorer.exe" "$INSTDIR\ay-tray.exe"'
   ${EndIf}
 SectionEnd
 
@@ -217,11 +238,14 @@ SectionEnd
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 Section "Uninstall"
+  nsExec::Exec 'schtasks /delete /f /tn AY-Anime'
+  Pop $0
   !insertmacro Stop
   Sleep 800
   !insertmacro Unfire
   Delete "$INSTDIR\AY-Anime.exe"
   Delete "$INSTDIR\ay-core.exe"
+  Delete "$INSTDIR\ay-tray.exe"
   Delete "$INSTDIR\ay-core.lnk"
   Delete "$INSTDIR\uninstall.exe"
   Delete "$INSTDIR\fonts\AtlanYueySansSC-Regular.ttf"

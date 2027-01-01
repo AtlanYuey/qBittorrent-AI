@@ -1,4 +1,4 @@
-//! 在追列表和单部详情。
+//! 追番列表和单部详情。
 use super::*;
 use crate::date;
 use serde_json::{Value, json};
@@ -73,9 +73,10 @@ pub fn list(a: &mut App) -> El {
     let s = a.state.clone();
     let shows = s.l("shows");
     let check = icon_btn(&t, Icon::Refresh, "检查更新").on(|a| a.act("/api/show/check", json!({}), "正在检查所有番的更新"));
+    let add = icon_btn(&t, Icon::Plus, "添加番剧").on(|a| a.go(Page::Chat));
     if shows.is_empty() {
-        let e = col![empty(&t, Icon::Shows, "还没有在追的番", "到“对话”里说出番名，或者发一张图"), row![main_btn(&t, "去添加").on(|a| a.go(Page::Chat))].middle()];
-        return col![bar(a, "在追", vec![]), col![e].grow_h().just_mid()];
+        let e = col![empty(&t, Icon::Shows, "还没有在追的番", "说出番名，或者发一张图，就会自动找资源"), row![main_btn(&t, "添加番剧").on(|a| a.go(Page::Chat))].middle()];
+        return col![bar(a, "我的追番", vec![]), col![e].grow_h().just_mid()];
     }
     let w = a.ui.size.0 - 225. - 48.;
     let n = ((w + 14.) / 374.).floor().max(1.);
@@ -98,9 +99,9 @@ pub fn list(a: &mut App) -> El {
                 row![(!source.is_null()).then(|| tag(&src(source), t.accent)), text(status(x)).px(12.5).color(t.soft).lines(1).grow()].gap(8.),
                 row![hid(skip), cells, hid(left)].gap(4.).wrap().trbl(6., 0., 0., 0.),
             ].gap(4.).grow().own(At::Start)
-        ].gap(14.).pad(12.).r(14.).bg(t.card).line(t.line).over(t.hover).w(cw).min_h(144.).alpha(if x.b("paused") || x.b("finished") { 0.7 } else { 1. }).on(move |a| a.open_show(&id))
+        ].gap(14.).pad(12.).r(8.).bg(t.card).line(t.line).over(t.hover).w(cw).min_h(144.).alpha(if x.b("paused") || x.b("finished") { 0.7 } else { 1. }).on(move |a| a.open_show(&id))
     }).collect();
-    col![bar(a, "在追", vec![check]), col![row![cards].gap(14.).wrap()].scroll("shows").grow_h().trbl(4., 24., 24., 24.)]
+    col![bar(a, "我的追番", vec![add, check]), col![row![cards].gap(14.).wrap()].scroll("shows").grow_h().trbl(4., 24., 24., 24.)]
 }
 
 impl El {

@@ -175,14 +175,14 @@ func (s *Server) after(old, c config.Config) {
 	}
 }
 
-// dayNote 说明更新表按什么算一天。
+// dayNote 说明最近更新按什么算一天。
 func dayNote(c config.Config) string {
 	zone := map[string]string{"cst": "北京时间", "jst": "日本时间", "local": "主端当地时间"}[c.DayZone]
 	if zone == "" {
 		zone = "北京时间"
 	}
 	if c.DayEnd == 24 {
-		return zone + "，每天零点换日"
+		return zone + "，零点换日"
 	}
-	return fmt.Sprintf("%s，每天 %d:00 换日，25:30 就是凌晨 1:30", zone, c.DayEnd-24)
+	return fmt.Sprintf("%s，%s %d:00 前更新的列在前一天", zone, map[bool]string{true: "早上", false: "凌晨"}[c.DayEnd == 30], c.DayEnd-24)
 }

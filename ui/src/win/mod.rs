@@ -3,7 +3,6 @@ pub mod paint;
 
 use crate::app::{App, Key, Mods, NAME};
 use crate::el::*;
-use crate::gfx::*;
 use crate::os::{self, HWND_MAIN, WM_WAKE};
 use crate::script::{Out, Script};
 use paint::Paint;
@@ -235,7 +234,14 @@ extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
                 LRESULT(0)
             }
             WM_CLOSE => {
-                with(|v| v.keep());
+                with(|v| {
+                    // 连接端关掉窗口后图标还在右下角，第一次时说一声。
+                    if v.app.is_client() && !v.app.prefs.told && v.script.is_none() && os::tray_hint() {
+                        v.app.prefs.told = true;
+                        v.app.prefs.save();
+                    }
+                    v.keep();
+                });
                 let _ = DestroyWindow(h);
                 LRESULT(0)
             }
@@ -431,7 +437,7 @@ impl Win {
                 self.ask();
                 return None;
             }
-            WM_SETTINGCHANGE => self.app.retheme(),
+            WM_SETTINGCHANGE | WM_DWMCOLORIZATIONCOLORCHANGED => self.app.retheme(),
             WM_MOUSEMOVE => {
                 self.watch(false);
                 if (x, y) == self.app.ui.mouse {
@@ -594,7 +600,7 @@ impl Win {
         match o {
             Out::Shot(n) => {
                 let p = self.out.join(format!("{n}.png"));
-                let back = if self.app.ui.theme.dark { rgb(0x20282a) } else { rgb(0xe9edee) };
+                let back = crate::theme::base(self.app.ui.theme.dark);
                 for _ in 0..20 {
                     self.draw();
                     std::thread::sleep(Duration::from_millis(20));

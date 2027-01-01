@@ -10,21 +10,21 @@ use std::rc::Rc;
 pub const NAN: f32 = f32::NAN;
 
 pub fn btn(t: &Theme, label: &str) -> El {
-    row![text(label).lines(1).color(t.text)].pads(0., 14.).h(30.).r(8.).bg(t.fill).over(t.hover).middle()
+    row![text(label).lines(1).color(t.text)].pads(0., 14.).h(30.).r(4.).bg(t.ctl).line(t.line).over(t.hover).middle()
 }
 pub fn main_btn(t: &Theme, label: &str) -> El {
-    row![text(label).lines(1).semi().color(t.on_accent)].pads(0., 16.).h(30.).r(8.).bg(t.accent).over(rgb(0xffffff).a(0.12)).middle()
+    row![text(label).lines(1).semi().color(t.on_accent)].pads(0., 16.).h(30.).r(4.).bg(t.accent).over(rgb(0xffffff).a(0.12)).middle()
 }
-pub fn bad_btn(t: &Theme, label: &str) -> El {
-    row![text(label).lines(1).semi().color(rgb(0xffffff))].pads(0., 16.).h(30.).r(8.).bg(if t.dark { rgb(0xb8443c) } else { t.bad }).over(rgb(0xffffff).a(0.12)).middle()
+pub fn bad_btn(label: &str) -> El {
+    row![text(label).lines(1).semi().color(rgb(0xffffff))].pads(0., 16.).h(30.).r(4.).bg(rgb(0xc42b1c)).over(rgb(0xffffff).a(0.12)).middle()
 }
 /// 前面带图标的按钮。
 pub fn icon_btn(t: &Theme, i: Icon, label: &str) -> El {
-    row![icon(i, 15., t.soft), text(label).lines(1)].gap(6.).trbl(0., 13., 0., 10.).h(30.).r(8.).bg(t.fill).over(t.hover).middle()
+    row![icon(i, 15., t.soft), text(label).lines(1)].gap(6.).trbl(0., 13., 0., 10.).h(30.).r(4.).bg(t.ctl).line(t.line).over(t.hover).middle()
 }
 /// 只有图标的小按钮。
 pub fn tool(t: &Theme, i: Icon, tip: &str) -> El {
-    row![icon(i, 16., t.soft)].size(28., 28.).r(7.).over(t.hover).middle().tip(tip)
+    row![icon(i, 16., t.soft)].size(28., 28.).r(4.).over(t.hover).middle().tip(tip)
 }
 pub fn link(t: &Theme, label: &str, on: impl Fn(&mut App) + 'static) -> El {
     text(label).color(t.accent).lines(1).link(on)
@@ -40,7 +40,7 @@ pub fn wait(e: El, busy: bool, t: &Theme) -> El {
     e
 }
 pub fn tag(label: &str, c: Color) -> El {
-    text(label).px(11.5).lh(18.).semi().color(c).lines(1).bg(c.a(0.13)).pads(0., 7.).r(5.)
+    text(label).px(11.5).lh(18.).semi().color(c).lines(1).bg(c.a(0.13)).pads(0., 7.).r(4.)
 }
 pub fn dim(t: &Theme, s: impl Into<String>) -> El {
     text(s).px(12.5).color(t.soft)
@@ -64,9 +64,9 @@ pub fn check(t: &Theme, on: bool, label: &str) -> El {
     let b = if on {
         row![icon(Icon::Check, 12., t.on_accent)].bg(t.accent)
     } else {
-        row![].bg(t.field).line(t.line)
+        row![].bg(t.field).line(t.edge)
     };
-    row![b.size(17., 17.).r(5.).middle(), text(label).grow()].gap(8.)
+    row![b.size(17., 17.).r(4.).middle(), text(label).grow()].gap(8.)
 }
 pub fn meter(t: &Theme, v: f32) -> El {
     let (bg, fg) = (t.fill, t.accent);
@@ -80,7 +80,7 @@ pub fn meter(t: &Theme, v: f32) -> El {
 }
 /// 单行输入框。
 pub fn input(t: &Theme, key: &str) -> El {
-    field(key).pads(5., 10.).r(8.).bg(t.field).line(t.line).grow()
+    field(key).pads(5., 10.).r(4.).bg(t.field).line(t.line).grow()
 }
 /// 分段选择。
 pub fn tabs(a: &mut App, key: &str, names: &[String], now: usize, on: impl Fn(&mut App, usize) + 'static) -> El {
@@ -91,15 +91,15 @@ pub fn tabs(a: &mut App, key: &str, names: &[String], now: usize, on: impl Fn(&m
         .enumerate()
         .map(|(i, n)| {
             let on = on.clone();
-            let e = row![text(n).lines(1).px(13.).color(if i == now { t.text } else { t.soft })].pads(0., 14.).h(26.).r(6.5).middle().on(move |a| on(a, i));
-            if i == now { e.bg(if t.dark { rgb(0x4a5557) } else { rgb(0xffffff) }).shade(3.) } else { e.over(t.hover) }
+            let e = row![text(n).lines(1).px(13.).color(if i == now { t.text } else { t.soft })].pads(0., 14.).h(26.).r(4.).middle().on(move |a| on(a, i));
+            if i == now { e.bg(if t.dark { rgb(0xffffff).a(0.13) } else { rgb(0xffffff) }).line(t.line) } else { e.over(t.hover) }
         })
         .collect();
-    row![kids].gap(2.).pad(2.).r(8.5).bg(t.fill).name(key).hug()
+    row![kids].gap(2.).pad(2.).r(6.).bg(t.fill.fade(0.7)).name(key).hug()
 }
 /// 弹出式选择。
 pub fn select(t: &Theme, label: &str, items: impl Fn(&mut App) -> Vec<Item> + 'static) -> El {
-    row![text(label).lines(1).grow(), icon(Icon::Down, 12., t.soft)].gap(8.).trbl(0., 9., 0., 12.).h(30.).r(8.).bg(t.fill).over(t.hover).on(move |a| {
+    row![text(label).lines(1).grow(), icon(Icon::Down, 12., t.soft)].gap(8.).trbl(0., 9., 0., 12.).h(30.).r(4.).bg(t.ctl).line(t.line).over(t.hover).on(move |a| {
         let l = items(a);
         a.popup(l);
     })
@@ -118,7 +118,7 @@ impl Item {
     }
 }
 pub fn card(t: &Theme) -> El {
-    col![].bg(t.card).r(12.).line(t.line)
+    col![].bg(t.card).r(8.).line(t.line)
 }
 /// 分组卡片：每行之间有细线。
 pub fn group(t: &Theme, rows: Vec<El>) -> El {
@@ -151,7 +151,7 @@ pub fn cover(t: &Theme, url: &str, w: f32, h: f32, r: f32) -> El {
 }
 /// 一行提示：图标加文字。
 pub fn tip(t: &Theme, i: Icon, c: Color, s: &str) -> El {
-    row![icon(i, 16., c).own(At::Start).shift(2.), text(s).px(13.).color(t.text).grow()].gap(9.).pads(9., 12.).r(9.).bg(c.a(0.1))
+    row![icon(i, 16., c).own(At::Start).shift(2.), text(s).px(13.).color(t.text).grow()].gap(9.).pads(9., 12.).r(6.).bg(c.a(0.1))
 }
 pub fn empty(t: &Theme, i: Icon, title: &str, note: &str) -> El {
     col![icon(i, 40., t.faint).own(At::Center), text(title).px(15.).semi().mid(), text(note).color(t.soft).mid().max_w(420.).own(At::Center)].gap(8.).pads(50., 20.)
@@ -170,7 +170,7 @@ pub fn ask(a: &mut App, title: &str, note: &str, ok: &str, bad: bool, tick: Opti
     a.sheet("ask", 400., move |a| {
         let t = a.ui.theme;
         let f = f.clone();
-        let go = if bad { bad_btn(&t, &ok) } else { main_btn(&t, &ok) }.on(move |a| {
+        let go = if bad { bad_btn(&ok) } else { main_btn(&t, &ok) }.on(move |a| {
             let v = a.flag;
             a.close();
             f(a, v);

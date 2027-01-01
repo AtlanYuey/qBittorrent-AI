@@ -3,7 +3,7 @@ module github.com/AtlanYuey/qBittorrent-AI
 go 1.27.5
 
 require (
-	fyne.io/systray v1.12.2
+	fyne.io/systray v1.12.3
 	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0
 	github.com/gotd/td v0.180.0
 	github.com/longbridgeapp/opencc v0.3.13

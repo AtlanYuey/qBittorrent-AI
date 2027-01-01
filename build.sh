@@ -14,7 +14,7 @@ mkdir -p $B/fonts
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
   -ldflags "-s -w -H windowsgui -X main.version=$VERSION" -o $B/ay-core.exe ./cmd/ay-core
 wait $ui
-cp ui/target/x86_64-pc-windows-gnu/release/AY-Anime.exe $B/
+cp ui/target/x86_64-pc-windows-gnu/release/{AY-Anime,ay-tray}.exe $B/
 # 字体：AY-Fonts（SIL OFL 1.1，可随程序分发）。SC 用于界面，R SC 用于字幕。
 font() { # 压缩包名 文件名 校验值
   echo "$3  $B/fonts/$2" | sha256sum -c --status 2>/dev/null && return

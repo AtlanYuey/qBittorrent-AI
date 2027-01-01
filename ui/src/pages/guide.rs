@@ -50,10 +50,10 @@ fn role(a: &mut App) -> El {
     let up = a.is_host() || os::data_dir().join("config.json").exists() || os::data_dir().with_file_name("ZhuiFan").join("config.json").exists();
     let big = |i: Icon, title: &str, note: &str, rec: Option<&str>, f: fn(&mut App)| {
         col![
-            row![row![icon(i, 32., t.accent)].size(60., 60.).r(15.).bg(t.tint).middle(), space(), rec.map(|r| tag(r, t.accent).own(At::Start))],
+            row![row![icon(i, 32., t.accent)].size(60., 60.).r(8.).bg(t.tint).middle(), space(), rec.map(|r| tag(r, t.accent).own(At::Start))],
             text(title).px(18.).semi().trbl(8., 0., 0., 0.),
             text(note).color(t.soft),
-        ].gap(6.).pad(22.).r(16.).bg(t.card).line(if rec.is_some() { t.accent.a(0.6) } else { t.line }).over(t.hover).grow().own(At::Stretch).on(f)
+        ].gap(6.).pad(22.).r(8.).bg(t.card).line(if rec.is_some() { t.accent.a(0.6) } else { t.line }).over(t.hover).grow().own(At::Stretch).on(f)
     };
     let body = row![
         big(Icon::Host, "主端", "放在长期开机的电脑上，比如小主机。负责找资源、下载、配字幕，关掉窗口也在后台继续。", up.then_some("这台电脑装过，选这个"), |a| start_host(a)),
@@ -72,6 +72,7 @@ fn start_host(a: &mut App) {
     }
     a.prefs.role = "host".into();
     a.prefs.save();
+    a.tray();
     a.step = 1;
     a.config = std::rc::Rc::new(Value::Null);
     a.connect();
@@ -173,8 +174,9 @@ fn host(a: &mut App) -> El {
 fn finish(a: &mut App) {
     a.blur();
     a.guide = false;
+    a.tray();
     a.step = 0;
-    a.go(Page::Chat);
+    a.go(if a.state.l("shows").is_empty() && a.is_host() { Page::Chat } else { Page::Days });
 }
 
 // ---- 连接端 ----
@@ -211,8 +213,8 @@ fn client(a: &mut App) -> El {
     let t = a.ui.theme;
     if let Some(f) = a.chosen.clone() {
         let busy = a.is_busy("pair");
-        let code = field("code").px(22.).hint("6 位配对码").pads(9., 16.).r(11.).bg(t.field).line(t.line).w(230.).enter(pair);
-        let go = wait(main_btn(&t, "连接").h(51.).pads(0., 26.).r(11.), busy, &t);
+        let code = field("code").px(22.).hint("6 位配对码").pads(9., 16.).r(4.).bg(t.field).line(t.line).w(230.).enter(pair);
+        let go = wait(main_btn(&t, "连接").h(51.).pads(0., 26.).r(4.), busy, &t);
         let err = a.notes.get("pair").and_then(|r| r.as_ref().err()).cloned();
         let body = col![
             row![code, if busy { go } else { go.on(pair) }].gap(10.).middle(),
@@ -227,7 +229,7 @@ fn client(a: &mut App) -> El {
     }
     let rows: Vec<El> = a.found.clone().into_iter().map(|f| {
         let g = f.clone();
-        row![row![icon(Icon::Host, 22., t.accent)].size(42., 42.).r(11.).bg(t.tint).middle(), col![text(f.name).semi().lines(1), dim(&t, f.addr).lines(1)].grow(), icon(Icon::Right, 15., t.faint)].gap(13.).pads(11., 14.).over(t.hover).on(move |a| pick(a, g.clone()))
+        row![row![icon(Icon::Host, 22., t.accent)].size(42., 42.).r(6.).bg(t.tint).middle(), col![text(f.name).semi().lines(1), dim(&t, f.addr).lines(1)].grow(), icon(Icon::Right, 15., t.faint)].gap(13.).pads(11., 14.).over(t.hover).on(move |a| pick(a, g.clone()))
     }).collect();
     let list = if rows.is_empty() { card(&t).kids(vec![row![spin(20., t.accent), col![text("正在找家里的主端…"), dim(&t, "主端要开着机，并且和这台电脑在同一个网络里")].grow()].gap(14.).pads(18., 18.)]) } else { group(&t, rows) };
     let busy = a.is_busy("hello");

@@ -148,6 +148,7 @@ pub struct App {
     pub chosen: Option<Found>,
     pub code: Option<(String, i64)>,
     pub flag: bool, // 弹窗里的勾选框
+    pub login: Option<bool>, // 连接端的图标是否在登录时出现，用到时才读
     pub glass: bool,
     pub last_rect: Rect,
     synced: HashMap<String, String>,
@@ -170,9 +171,9 @@ impl App {
         let net = Net::new(tx.clone());
         let empty = Rc::new(Value::Null);
         let mut a = App {
-            ui: Ui::new(theme::light(glass)),
+            ui: Ui::new(theme::light(glass, None)),
             link: Link::Off,
-            page: Page::Chat,
+            page: Page::Days,
             tree: new(Dir::Col),
             state: empty.clone(),
             config: empty.clone(),
@@ -203,6 +204,7 @@ impl App {
             chosen: None,
             code: None,
             flag: false,
+            login: None,
             glass,
             last_rect: Rect::default(),
             synced: HashMap::new(),
@@ -220,6 +222,7 @@ impl App {
         a.retheme();
         if !a.guide {
             a.connect();
+            a.tray();
         }
         a
     }
@@ -229,7 +232,8 @@ impl App {
             "light" => false,
             _ => os::dark(),
         };
-        self.ui.theme = if dark { theme::dark(self.glass) } else { theme::light(self.glass) };
+        let accent = os::accent();
+        self.ui.theme = if dark { theme::dark(self.glass, accent) } else { theme::light(self.glass, accent) };
     }
     pub fn connect(&mut self) {
         self.link = Link::Wait;
@@ -237,6 +241,17 @@ impl App {
     }
     pub fn is_host(&self) -> bool {
         self.prefs.role == "host"
+    }
+    pub fn is_client(&self) -> bool {
+        self.prefs.role == "client" && !self.guide
+    }
+    /// 连接端关掉窗口后留在右下角；主端的图标由后台程序管。
+    pub fn tray(&mut self) {
+        let on = self.is_client() && !self.prefs.quit;
+        os::tray(on);
+        if !on {
+            os::tray_login(Some(false));
+        }
     }
     /// 主端的名字，用在“在 XX 上”这类说明里。
     pub fn host_name(&self) -> String {
@@ -912,7 +927,7 @@ impl App {
         }
         if m.ctrl && !self.guide && let Key::Char(d @ '1'..='5') = k {
             self.sheets.clear();
-            return self.go([Page::Chat, Page::Days, Page::Shows, Page::Events, Page::Settings][d as usize - '1' as usize]);
+            return self.go(pages::NAV[d as usize - '1' as usize]);
         }
         let Some(key) = self.ui.focus.clone() else {
             let d = match k {

@@ -20,13 +20,12 @@ func TestDayOf(t *testing.T) {
 		end  int
 		want string
 	}{
-		{"2026-12-26 01:30", 26, "2026-12-25 25:30"}, {"2026-12-26 02:00", 26, "2026-12-26 02:00"},
-		{"2026-12-26 05:59", 30, "2026-12-25 29:59"}, {"2026-12-26 06:00", 30, "2026-12-26 06:00"},
-		{"2026-12-26 00:10", 24, "2026-12-26 00:10"}, {"2027-01-01 00:10", 30, "2026-12-31 24:10"},
+		{"2026-12-26 01:30", 26, "2026-12-25"}, {"2026-12-26 02:00", 26, "2026-12-26"},
+		{"2026-12-26 05:59", 30, "2026-12-25"}, {"2026-12-26 06:00", 30, "2026-12-26"},
+		{"2026-12-26 00:10", 24, "2026-12-26"}, {"2027-01-01 00:10", 30, "2026-12-31"},
 	} {
 		at, _ := time.ParseInLocation("2006-01-02 15:04", c.at, cst)
-		d, clock := DayOf(at.UTC(), c.end, cst)
-		if got := d.Format("2006-01-02") + " " + clock; got != c.want {
+		if got := DayOf(at.UTC(), c.end, cst).Format("2006-01-02"); got != c.want {
 			t.Errorf("%s 按 %d 点算：%s，应为 %s", c.at, c.end, got, c.want)
 		}
 	}
@@ -76,13 +75,13 @@ func TestDays(t *testing.T) {
 	var got []string
 	for _, d := range e.Days() {
 		for _, r := range d.Rows {
-			got = append(got, fmt.Sprintf("%s(%d) %s %s %s %s", d.Title, d.Ago, r.Name, r.Eps, r.Clock, r.State))
+			got = append(got, fmt.Sprintf("%s(%d) %s %s %s %s", d.Title, d.Ago, r.Name, r.Eps, r.Clock+r.Real, r.State))
 		}
 	}
 	want := []string{
 		"12月26日 周六(0) 丁 07 18:00 sub",
 		"12月26日 周六(0) 丙 01-03 12:00 ready",
-		"12月25日 周五(1) 甲 12 25:30 ready",
+		"12月25日 周五(1) 甲 12 01:3012月26日 ready",
 		"12月25日 周五(1) 乙 12 22:50 down",
 		"2025年12月20日 周六(371) 戊 12 22:00 ready",
 	}
@@ -138,14 +137,14 @@ func TestDaysAbroad(t *testing.T) {
 		var l []string
 		for _, d := range e.Days() {
 			for _, r := range d.Rows {
-				l = append(l, fmt.Sprintf("%d:%s@%s", d.Ago, r.Eps, r.Clock))
+				l = append(l, fmt.Sprintf("%d:%s@%s", d.Ago, r.Eps, r.Clock+r.Real))
 			}
 		}
 		return strings.Join(l, " ")
 	}
 	for now, want := range map[string]string{
-		"2026-12-26 06:30": "0:02@30:10 0:01@23:00", // 当地 25 日 23:30
-		"2026-12-26 07:30": "0:02@06:10 1:01@23:00", // 当地 26 日 0:30
+		"2026-12-26 06:30": "0:02@06:1012月26日 0:01@23:00", // 当地 25 日 23:30
+		"2026-12-26 07:30": "0:02@06:10 1:01@23:00",       // 当地 26 日 0:30
 		"2026-12-26 23:30": "0:02@06:10 1:01@23:00",
 	} {
 		if got := look(now); got != want {

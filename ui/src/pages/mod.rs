@@ -21,6 +21,8 @@ pub mod subs;
 /// 顶部一条的高度。右上角的窗口按钮和它一样高。
 pub const BAR: f32 = 48.;
 const CAP: f32 = 46.;
+/// 侧栏从上到下的顺序，Ctrl+1 到 Ctrl+5 也按它。
+pub const NAV: [Page; 5] = [Page::Days, Page::Shows, Page::Chat, Page::Events, Page::Settings];
 pub const CAPS: f32 = CAP * 3.;
 
 pub fn root(a: &mut App) -> El {
@@ -33,7 +35,7 @@ pub fn root(a: &mut App) -> El {
         let v = (s.view)(a);
         let h = a.ui.size.1 - 60.;
         let w = s.w.min(a.ui.size.0 - 60.);
-        let e = col![v].w(w).max_h(h).bg(t.float).r(14.).line(t.line).shade(34.).clip().block().alpha(k).shift((1. - k) * 14.);
+        let e = col![v].w(w).max_h(h).bg(t.float).r(8.).line(t.line).shade(34.).clip().block().alpha(k).shift((1. - k) * 14.);
         root.kids.push(stack![e].full().bg(rgb(0).a(if t.dark { 0.45 } else { 0.24 } * k)).block().name(if i + 1 == sheets.len() { "sheet" } else { "" }));
     }
     root.kids.push(caps(a));
@@ -46,7 +48,7 @@ pub fn root(a: &mut App) -> El {
     let toasts: Vec<El> = a.toasts.iter().map(|x| (x.text.clone(), x.bad, x.id)).collect::<Vec<_>>().into_iter().map(|(s, bad, id)| {
         let k = a.ui.ease_from(&format!("toast:{id}"), 0., 1.);
         let i = if bad { icon(Icon::Alert, 17., t.warn) } else { icon(Icon::Check, 17., t.good) };
-        row![i, text(s).max_w(520.)].gap(9.).pads(9., 15.).r(11.).bg(t.float).line(t.line).shade(16.).alpha(k).shift((1. - k) * 10.).own(At::Center)
+        row![i, text(s).max_w(520.)].gap(9.).pads(9., 15.).r(8.).bg(t.float).line(t.line).shade(16.).alpha(k).shift((1. - k) * 10.).own(At::Center)
     }).collect();
     if !toasts.is_empty() {
         root.kids.push(col![toasts].gap(8.).abs(20., NAN, 20., 88.));
@@ -65,7 +67,7 @@ fn menu(a: &mut App) -> Option<El> {
         let c = if i.bad { t.bad } else { t.text };
         let mark = if i.on { icon(Icon::Check, 14., t.accent) } else if let Some(x) = i.icon { icon(x, 15., if i.bad { t.bad } else { t.soft }) } else { row![].w(14.) };
         let act = i.act.clone();
-        row![any_icon.then(|| row![mark].w(16.).middle()), text(i.text).lines(1).color(c)].gap(8.).pads(0., 10.).h(28.).r(6.).over(t.tint).on(move |a| {
+        row![any_icon.then(|| row![mark].w(16.).middle()), text(i.text).lines(1).color(c)].gap(8.).pads(0., 10.).h(28.).r(4.).over(t.hover).on(move |a| {
             a.menu = None;
             act(a);
         })
@@ -74,7 +76,7 @@ fn menu(a: &mut App) -> Option<El> {
     let h = (n * 28. + 10.).min(if long { 420. } else { 1000. });
     let below = at.bottom() + 5. + h < a.ui.size.1 - 8.;
     let top = if below { at.bottom() + 5. } else { (at.y - 5. - h).max(8.) };
-    let mut p = col![kids].pad(5.).r(9.).bg(t.float).line(t.line).shade(16.).block().alpha(k).min_w(at.w.max(150.)).max_w(420.);
+    let mut p = col![kids].pad(4.).r(8.).bg(t.float).line(t.line).shade(16.).block().alpha(k).min_w(at.w.max(150.)).max_w(420.);
     if long {
         p = p.scroll("menu").h(h);
     }
@@ -94,7 +96,7 @@ fn tooltip(a: &mut App) -> Option<El> {
     }
     let (r, s) = (e.r, e.tip.clone());
     let up = r.bottom() + 40. > a.ui.size.1;
-    let b = text(s).px(12.).lines(1).color(t.text).pads(3., 8.).r(6.).bg(t.float).line(t.line).shade(8.);
+    let b = text(s).px(12.).lines(1).color(t.text).pads(3., 8.).r(4.).bg(t.float).line(t.line).shade(8.);
     let (mid, w) = (r.center().0, a.ui.size.0);
     let y = if up { r.y - 32. } else { r.bottom() + 6. };
     let wide = 300.;
@@ -168,15 +170,9 @@ fn shell(a: &mut App) -> El {
         let on = page == p || (p == Page::Shows && page == Page::Show);
         let c = if on { t.accent } else { t.soft };
         row![icon(i, 18., c), text(name).lines(1).color(t.text).grow(), (!badge.is_empty()).then(|| text(badge).px(12.).color(t.soft))]
-            .gap(10.).pads(0., 10.).h(32.).r(6.).bg(if on { t.hover } else { t.tint.a(0.) }).over(t.hover).on(move |a| a.go(p))
+            .gap(10.).pads(0., 10.).h(32.).r(4.).bg(if on { t.hover } else { t.tint.a(0.) }).over(t.hover).on(move |a| a.go(p))
     };
-    let at = match page {
-        Page::Chat => 0,
-        Page::Days => 1,
-        Page::Shows | Page::Show => 2,
-        Page::Events => 3,
-        Page::Settings => 4,
-    };
+    let at = NAV.iter().position(|p| *p == if page == Page::Show { Page::Shows } else { page }).unwrap_or(0);
     let mark = pill(a, "nav", at, 34., 32., (12., 4.));
     let shows = s.l("shows");
     let mut list = vec![];
@@ -186,18 +182,18 @@ fn shell(a: &mut App) -> El {
         let live = x.l("eps").iter().any(|e| e.s("state") == "downloading");
         let dot = if live { row![].size(6., 6.).r(3.).bg(t.accent) } else { row![].size(6., 6.) };
         list.push(row![cover(&t, x.s("image"), 20., 28., 3.), text(x.s("name")).px(13.).lines(1).grow().color(if x.b("paused") { t.faint } else { t.text }), dot]
-            .gap(9.).pads(0., 10.).h(36.).r(6.).bg(if on { t.hover } else { t.tint.a(0.) }).over(t.hover).on(move |a| a.open_show(&id)));
+            .gap(9.).pads(0., 10.).h(36.).r(4.).bg(if on { t.hover } else { t.tint.a(0.) }).over(t.hover).on(move |a| a.open_show(&id)));
     }
     let side = col![
         row![chat::logo(20.), text(NAME).px(13.).semi().lines(1)].gap(10.).h(BAR).trbl(0., 0., 0., 21.).grab(),
         stack![col![
-            nav(Icon::Chat, "对话", Page::Chat, String::new()),
-            nav(Icon::Days, "更新表", Page::Days, String::new()),
-            nav(Icon::Shows, "在追", Page::Shows, if shows.is_empty() { String::new() } else { shows.len().to_string() }),
-            nav(Icon::Pulse, "动态", Page::Events, if down > 0 { format!("↓ {down}") } else { String::new() }),
+            nav(Icon::Days, "最近更新", Page::Days, String::new()),
+            nav(Icon::Shows, "我的追番", Page::Shows, if shows.is_empty() { String::new() } else { shows.len().to_string() }),
+            nav(Icon::Chat, "添加番剧", Page::Chat, String::new()),
+            nav(Icon::Pulse, "运行记录", Page::Events, if down > 0 { format!("↓ {down}") } else { String::new() }),
             nav(Icon::Gear, "设置", Page::Settings, String::new()),
         ].gap(2.).own(At::Stretch).grow(), mark].trbl(4., 12., 2., 12.),
-        col![(!list.is_empty()).then(|| text("在追的番").px(12.).semi().color(t.faint).trbl(14., 0., 6., 10.)), list].gap(1.).trbl(0., 12., 8., 12.).scroll("side").grow_h(),
+        col![(!list.is_empty()).then(|| text("正在追").px(12.).semi().color(t.faint).trbl(14., 0., 6., 10.)), list].gap(1.).trbl(0., 12., 8., 12.).scroll("side").grow_h(),
         status(a),
     ].w(224.).bg(t.side);
     let main = match page {
@@ -208,9 +204,10 @@ fn shell(a: &mut App) -> El {
         Page::Events => events::view(a),
         Page::Settings => settings::view(a),
     };
+    // 右边让出窗口按钮的位置。
     let lost = match &a.link {
-        Link::Lost(m) => Some(row![spin(15., t.warn), text(m).px(13.).grow()].gap(9.).pads(8., 16.).bg(t.warn.a(0.13))),
-        Link::Denied(m) => Some(row![icon(Icon::Alert, 16., t.bad), text(m).px(13.).grow(), btn(&t, "重新配对").on(guide::again)].gap(9.).pads(6., 16.).bg(t.bad.a(0.12))),
+        Link::Lost(m) => Some(row![spin(15., t.warn), text(m).px(13.).grow()].gap(9.).trbl(8., 150., 8., 16.).bg(t.warn.a(0.13))),
+        Link::Denied(m) => Some(row![icon(Icon::Alert, 16., t.bad), text(m).px(13.).grow(), btn(&t, "重新配对").on(guide::again)].gap(9.).trbl(6., 150., 6., 16.).bg(t.bad.a(0.12))),
         _ => None,
     };
     let edge = row![row![].bg(t.line).grow()].w(1.).bg(t.page).stretch();

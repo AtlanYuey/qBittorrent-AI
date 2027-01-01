@@ -909,6 +909,13 @@ pub fn bar(r: &Rect, s: &Scroll) -> Rect {
     rect(r.right() - 12., r.y + 3. + (r.h - 6. - h) * (s.y / s.max.max(1.)), 12., h)
 }
 
+/// 输入框的底边：沿着圆角，平时一条细线，正在输入时加粗成强调色。
+fn base(c: &mut dyn Canvas, e: &El, h: f32, col: Color) {
+    c.push_clip(rect(e.r.x, e.r.bottom() - h, e.r.w, h));
+    c.fill(rect(e.r.x, e.r.bottom() - 2. * e.radius.max(h), e.r.w, 2. * e.radius.max(h)), e.radius, col);
+    c.pop_clip();
+}
+
 fn draw_field(f: &Field, e: &El, inner: Rect, ui: &mut Ui, c: &mut dyn Canvas, a: f32) {
     let t = ui.theme;
     let on = ui.focus.as_deref() == Some(&f.key);
@@ -949,7 +956,9 @@ fn draw_field(f: &Field, e: &El, inner: Rect, ui: &mut Ui, c: &mut dyn Canvas, a
             c.fill(rect((ox + cx).round(), oy + cy + 2., 1.5, f.f.lh - 4.), 0.5, t.accent.fade(a));
         }
         if e.line.0 > 0. {
-            c.stroke(rect(e.r.x - 2.5, e.r.y - 2.5, e.r.w + 5., e.r.h + 5.), e.radius + 2.5, 3., t.accent.a(0.3 * a));
+            base(c, e, 2., t.accent.fade(a));
         }
+    } else if e.line.0 > 0. {
+        base(c, e, 1., t.edge.fade(a));
     }
 }

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -25,9 +26,6 @@ const (
 	title     = "AY-Anime"
 	mutexName = `Local\AYAnimeCore`
 	oldMutex  = `Local\ZhuiFanAssistant` // 1.x
-	runKey    = `Software\Microsoft\Windows\CurrentVersion\Run`
-	runName   = "AY-Anime"
-	oldRun    = "ZhuiFan"
 	uiExe     = "AY-Anime.exe"
 )
 
@@ -42,18 +40,18 @@ type App struct {
 
 var mutex windows.Handle
 
-func utf16(s string) *uint16 { p, _ := windows.UTF16PtrFromString(s); return p }
+func utf16Ptr(s string) *uint16 { p, _ := windows.UTF16PtrFromString(s); return p }
 
 // First 判断是不是第一个实例。
 func First() bool {
 	var err error
-	mutex, err = windows.CreateMutex(nil, false, utf16(mutexName))
-	return err != windows.ERROR_ALREADY_EXISTS
+	mutex, err = windows.CreateMutex(nil, false, utf16Ptr(mutexName))
+	return err == nil // 已经有了，或者被安装程序占着
 }
 
 // OldRunning 判断 1.x 版（追番助手）是不是还在运行。
 func OldRunning() bool {
-	h, err := windows.OpenMutex(windows.SYNCHRONIZE, false, utf16(oldMutex))
+	h, err := windows.OpenMutex(windows.SYNCHRONIZE, false, utf16Ptr(oldMutex))
 	if err != nil {
 		return false
 	}
@@ -63,7 +61,7 @@ func OldRunning() bool {
 
 // Alert 弹出错误提示。
 func Alert(text string) {
-	_, _ = windows.MessageBox(0, utf16(text), utf16(title), windows.MB_OK|windows.MB_ICONERROR)
+	_, _ = windows.MessageBox(0, utf16Ptr(text), utf16Ptr(title), windows.MB_OK|windows.MB_ICONERROR)
 }
 
 // OpenUI 打开界面程序；已经打开时它会自己把窗口显示到前面。
@@ -80,8 +78,36 @@ func OpenUI() {
 	_ = cmd.Process.Release()
 }
 
+var (
+	quit     = make(chan struct{})
+	quitOnce sync.Once
+)
+
+// waitTaskbar 等任务栏出来。刚登录时启动得比它早，这时放不进图标。
+func waitTaskbar() bool {
+	find := windows.NewLazySystemDLL("user32.dll").NewProc("FindWindowW")
+	for i := range 600 {
+		if h, _, _ := find.Call(uintptr(unsafe.Pointer(utf16Ptr("Shell_TrayWnd"))), 0); h != 0 {
+			if i > 0 {
+				time.Sleep(1500 * time.Millisecond)
+			}
+			return true
+		}
+		select {
+		case <-quit:
+			return false
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	return true
+}
+
 // Run 显示托盘，直到用户选择退出。
 func Run(a App) {
+	setQuit(false)
+	if !waitTaskbar() {
+		return
+	}
 	runtime.LockOSThread()
 	systray.Run(func() {
 		systray.SetIcon(icon)
@@ -91,7 +117,7 @@ func Run(a App) {
 		check := systray.AddMenuItem("立刻检查更新", "")
 		folder := systray.AddMenuItem("打开日志文件夹", "")
 		systray.AddSeparator()
-		quit := systray.AddMenuItem("退出", "退出后不再自动追番")
+		exit := systray.AddMenuItem("退出", "退出后不再自动追番")
 		go func() {
 			for {
 				select {
@@ -100,10 +126,11 @@ func Run(a App) {
 				case <-check.ClickedCh:
 					a.CheckNow()
 				case <-folder.ClickedCh:
-					if err := windows.ShellExecute(0, utf16("open"), utf16(a.DataDir), nil, nil, windows.SW_SHOWNORMAL); err != nil {
+					if err := windows.ShellExecute(0, utf16Ptr("open"), utf16Ptr(a.DataDir), nil, nil, windows.SW_SHOWNORMAL); err != nil {
 						log.Printf("无法打开日志文件夹：%v", err)
 					}
-				case <-quit.ClickedCh:
+				case <-exit.ClickedCh:
+					setQuit(true)
 					systray.Quit()
 					return
 				}
@@ -113,44 +140,9 @@ func Run(a App) {
 }
 
 // Quit 让 Run 返回。
-func Quit() { systray.Quit() }
-
-// TakeOverAutostart 把 1.x 的开机自启换成新程序的。
-func TakeOverAutostart() {
-	k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.QUERY_VALUE|registry.SET_VALUE)
-	if err != nil {
-		return
-	}
-	defer k.Close()
-	if _, _, err := k.GetStringValue(oldRun); err == nil {
-		on := true
-		Autostart(&on)
-		_ = k.DeleteValue(oldRun)
-	}
-}
-
-// Autostart 读取或设置开机自启。
-func Autostart(set *bool) bool {
-	k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.QUERY_VALUE|registry.SET_VALUE)
-	if err != nil {
-		return false
-	}
-	defer k.Close()
-	if set != nil {
-		if *set {
-			exe, err := os.Executable()
-			if err == nil {
-				err = k.SetStringValue(runName, `"`+exe+`" --tray`)
-			}
-			if err != nil {
-				log.Printf("设置开机自启失败：%v", err)
-			}
-		} else if err := k.DeleteValue(runName); err != nil && err != registry.ErrNotExist {
-			log.Printf("取消开机自启失败：%v", err)
-		}
-	}
-	v, _, err := k.GetStringValue(runName)
-	return err == nil && v != ""
+func Quit() {
+	quitOnce.Do(func() { close(quit) })
+	systray.Quit()
 }
 
 // StartQB 在 qBittorrent 没有运行时启动它。

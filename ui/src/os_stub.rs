@@ -23,8 +23,15 @@ pub fn utc_offset() -> i64 {
 pub fn dark() -> bool {
     std::env::var_os("AY_DARK").is_some()
 }
+pub fn accent() -> Option<(u32, u32)> {
+    None
+}
 pub fn start_core() -> Result<(), String> {
     Ok(())
+}
+pub fn tray(_: bool) {}
+pub fn tray_login(set: Option<bool>) -> bool {
+    set.unwrap_or(false)
 }
 pub fn clip_text() -> Option<String> {
     Some(CLIP.lock().unwrap().0.clone()).filter(|s| !s.is_empty())

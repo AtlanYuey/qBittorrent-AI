@@ -84,13 +84,13 @@ func TestDemo(t *testing.T) {
 	e.Latest = func(ctx context.Context, l []source.Site) []source.Item { e.Hub.Latest(ctx, l); return nil }
 	e.Fetch = func(context.Context, source.Query, []source.Site) ([]source.Item, map[string]error) { return nil, nil }
 	s := New(dir, cfg, e, tg.New(dir))
-	s.Version = "2.3.0"
+	s.Version = "2.4.0"
 	auto := true
-	s.Autostart = func(v *bool) bool {
+	s.Autostart = func(v *bool) (bool, bool) {
 		if v != nil {
 			auto = *v
 		}
-		return auto
+		return auto, auto
 	}
 	if err := s.Listen(); err != nil {
 		t.Fatal(err)
