@@ -23,10 +23,13 @@ function Look($name) {
 }
 $dir = "$env:ProgramFiles\AY-Anime"; $exe = "$dir\AY-Anime.exe"
 $lnk = @("$env:PUBLIC\Desktop\AY-Anime.lnk", "$([Environment]::GetFolderPath('Desktop'))\AY-Anime.lnk") | Where-Object { Test-Path $_ }
+try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { }
 (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
 Start-Process got/test-tools/AY-Anime-Setup-2.0.0.exe -ArgumentList '/S' -Wait; Start-Sleep 4
 $lnk = @("$env:PUBLIC\Desktop\AY-Anime.lnk", "$([Environment]::GetFolderPath('Desktop'))\AY-Anime.lnk") | Where-Object { Test-Path $_ } | Select-Object -First 1
 Write-Host "快捷方式 $lnk"
+# 模拟固定到任务栏的那种快捷方式：安装程序不会改它，图标取自 exe。
+$w = New-Object -ComObject WScript.Shell; $q = $w.CreateShortcut("$([Environment]::GetFolderPath('Desktop'))\AY-Pin.lnk"); $q.TargetPath = $exe; $q.Save(); Start-Sleep 4
 Look '装好旧版'
 # 用仓库里的安装脚本现编一个安装包，只改通知那一行。
 & 7z x (Get-Item got/AY-Anime-Setup/*.exe) -obin -y | Out-Null
@@ -35,11 +38,16 @@ $n = Get-Content installer/ay-anime.nsi -Raw -Encoding utf8
 $old = "System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'"
 if (-not $n.Contains($old)) { throw '没找到那一行' }
 $f = "System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x1000, p 0, p 0)'"
-$new = switch ($How) { 'as-is' { $old } 'flush' { $f } 'flush-late' { "Sleep 1500`r`n  $f" } 'flush-twice' { "$f`r`n  Sleep 1500`r`n  $f" } }
+$e = "System::Call 'shell32::SHChangeNotify(i 0x2000, i 0x1005, w `"`$INSTDIR\AY-Anime.exe`", p 0)'"
+$new = switch ($How) { 'sleep5' { "Sleep 5000`r`n  $f" } 'sleep10' { "Sleep 10000`r`n  $f" } 'update' { "$e`r`n  $f" } default { $f } }
+if ($How -eq 'lnk') {
+  $n = $n.Replace('${NAME}.lnk" "$INSTDIR\AY-Anime.exe"', '${NAME}.lnk" "$INSTDIR\AY-Anime.exe" "" "$INSTDIR\AY-Anime.ico"').Replace('  WriteUninstaller "$INSTDIR\uninstall.exe"', "  File `"/oname=AY-Anime.ico`" `"`${ICON}`"`r`n  WriteUninstaller `"`$INSTDIR\uninstall.exe`"")
+}
 [IO.File]::WriteAllText("$PWD\installer\t.nsi", $n.Replace($old, $new), (New-Object Text.UTF8Encoding $true))
 & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 /DVERSION=2.5.1 '/DS=\' "/DBIN=$PWD\bin" "/DICON=$PWD\internal\desktop\icon.ico" "/DOUT=$PWD\t.exe" installer\t.nsi
 if ($LASTEXITCODE) { throw 'makensis 出错' }
 Start-Process "$PWD\t.exe" -ArgumentList '/S' -Wait
+if ($How -like 'after*') { Start-Sleep ([int]$How.Substring(5)); [Sh]::SHChangeNotify(0x08000000, 0x1000, [IntPtr]::Zero, [IntPtr]::Zero) }
 Look '刚装完'
 Start-Sleep 4
 Look '4 秒后'
