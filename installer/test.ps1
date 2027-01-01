@@ -146,10 +146,10 @@ $q = Tray; $c0 = $q.TotalProcessorTime; Start-Sleep 4; $q.Refresh()
 $own = (Get-Counter "\Process(ay-tray)\Working Set - Private").CounterSamples[0].CookedValue
 Check '右下角的小程序占用很小' ($q.PrivateMemorySize64 -lt 4MB -and ($q.TotalProcessorTime - $c0).TotalMilliseconds -lt 20) "专用内存 $([math]::Round($q.PrivateMemorySize64/1MB,2)) MB，任务管理器显示 $([math]::Round($own/1MB,2)) MB，线程 $($q.Threads.Count)，4 秒内用了 CPU $(($q.TotalProcessorTime-$c0).TotalMilliseconds) 毫秒"
 $sw = [Diagnostics.Stopwatch]::StartNew()
-[Win]::PostMessageW([Win]::FindWindowW('AYAnimeTray', $null), 0x8001, [IntPtr]::Zero, [IntPtr]0x400) | Out-Null
+[Win]::PostMessageW([Win]::FindWindowW('AYAnimeTray', [NullString]::Value), 0x8001, [IntPtr]::Zero, [IntPtr]0x400) | Out-Null
 $p = Until 15 { Get-Process AY-Anime -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } }
 Check '点图标能再打开' ($p) "$($sw.ElapsedMilliseconds) 毫秒"
-Start-Sleep 2; $p.CloseMainWindow() | Out-Null; Start-Sleep 2
+if ($p) { Start-Sleep 2; $p.CloseMainWindow() | Out-Null; Start-Sleep 2 }
 Run-UI 'stay' @('click 设置', 'wait 关掉窗口后留在右下角', 'scroll 900', 'sleep 500', 'click 关掉窗口后留在右下角', 'sleep 800')
 Check '可以改成关窗就退出' (-not (Tray) -and -not (RunKey).'AY-Anime') "$(@(Tray).Count) $((RunKey).'AY-Anime')"
 Remove-Item Env:AY_DATA
@@ -198,7 +198,7 @@ Api config @{ config = @{}; autostart = $true } | Out-Null; Start-Sleep 1
 $cf = Api config
 Check '开关开机自启不影响正在运行的后台' ($off -and (Task) -and $cf.autostart -and $cf.guard -and (Get-Process ay-core).Id -eq $id) "$off $($cf.autostart) $($cf.guard)"
 # 用户自己在托盘里退出的，不再拉起来；手动打开后恢复正常。
-[Win]::PostMessageW([Win]::FindWindowW('SystrayClass', $null), 0x111, [IntPtr]5, [IntPtr]::Zero) | Out-Null
+[Win]::PostMessageW([Win]::FindWindowW('SystrayClass', [NullString]::Value), 0x111, [IntPtr]5, [IntPtr]::Zero) | Out-Null
 $gone = Until 15 { -not (Get-Process ay-core -ErrorAction SilentlyContinue) }
 Start-ScheduledTask AY-Anime; Start-Sleep 5
 Check '自己退出的不会被拉起来' ($gone -and -not (Get-Process ay-core -ErrorAction SilentlyContinue))
