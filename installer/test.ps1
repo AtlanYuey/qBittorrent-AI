@@ -190,6 +190,13 @@ $q = Until 75 { Get-Process ay-core -ErrorAction SilentlyContinue }
 Check '后台意外停掉后自己恢复' ($q) "$([math]::Round($sw.Elapsed.TotalSeconds)) 秒"
 if ($q) { Check '恢复后优先级正常' ($q.PriorityClass -eq 'Normal') "$($q.PriorityClass)"; $null = Until 20 { Api state } }
 else { Get-ScheduledTaskInfo AY-Anime | Out-String | Write-Host; Start-Process "$dir\ay-core.exe" -ArgumentList '--tray'; $null = Until 20 { Api state } }
+# 在设置里关掉再打开开机自启，正在运行的后台不受影响。
+$id = (Get-Process ay-core).Id
+Api config @{ config = @{}; autostart = $false } | Out-Null; Start-Sleep 2
+$off = -not (Task) -and (Api config).autostart -eq $false
+Api config @{ config = @{}; autostart = $true } | Out-Null; Start-Sleep 1
+$cf = Api config
+Check '开关开机自启不影响正在运行的后台' ($off -and (Task) -and $cf.autostart -and $cf.guard -and (Get-Process ay-core).Id -eq $id) "$off $($cf.autostart) $($cf.guard)"
 # 用户自己在托盘里退出的，不再拉起来；手动打开后恢复正常。
 [Win]::PostMessageW([Win]::FindWindowW('SystrayClass', $null), 0x111, [IntPtr]5, [IntPtr]::Zero) | Out-Null
 $gone = Until 15 { -not (Get-Process ay-core -ErrorAction SilentlyContinue) }
