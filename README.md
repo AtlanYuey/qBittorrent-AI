@@ -29,7 +29,7 @@
 需要 64 位 Windows 10 或更新版本。主端还需要 qBittorrent 4.4 以上（增强版也可以）。
 
 1. 主端：在 qBittorrent 的“工具 → 选项 → Web UI”里勾选启用，设好用户名和密码，记下端口。
-2. 从[发布页](https://github.com/AtlanYuey/AY-Anime/releases/latest)下载 `AY-Anime-Setup-0.0.2.zip`，解压后运行里面的安装程序。安装包没有数字签名，Windows 可能提示“已保护你的电脑”，点“更多信息 → 仍要运行”。
+2. 从[发布页](https://github.com/AtlanYuey/AY-Anime/releases/latest)下载 `AY-Anime-Setup-0.0.1.zip`，解压后运行里面的安装程序。安装包没有数字签名，Windows 可能提示“已保护你的电脑”，点“更多信息 → 仍要运行”。
 3. 第一次打开时选“主端”或“连接端”，按引导走完就能用。
 
 qBittorrent 和主端要装在同一台电脑上，因为程序需要直接读写下载好的文件。
