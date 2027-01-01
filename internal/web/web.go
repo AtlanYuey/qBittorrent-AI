@@ -448,6 +448,17 @@ func (s *Server) Handler() http.Handler {
 		}
 		return nil, apiError{404, "没有这个操作"}
 	})
+	api("POST /api/seen", false, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct {
+			ID  string
+			Eps []float64
+			On  bool
+		}
+		if err := read(r, &in); err != nil {
+			return nil, err
+		}
+		return ok, s.eng.See(in.ID, in.Eps, in.On)
+	})
 	api("POST /api/restyle", false, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		n, err := s.eng.Restyle()
 		return map[string]int{"count": n}, err
@@ -564,6 +575,7 @@ type epView struct {
 	File     string       `json:"file"`
 	Sub      engine.Sub   `json:"sub"`
 	SubPick  string       `json:"subPick"`
+	Seen     bool         `json:"seen"`
 	Live     *engine.Live `json:"live"`
 }
 
@@ -581,7 +593,7 @@ func (s *Server) eps(sh *engine.Show) []epView {
 				v.State = x.State
 			}
 			v.Note, v.Title, v.Fallback, v.Adopted, v.Batch, v.Sub = x.Note, x.Title, x.Fallback, x.Adopted, x.Batch, x.Sub
-			v.SubPick = x.SubPick
+			v.SubPick, v.Seen = x.SubPick, x.Seen
 			if x.Video != "" {
 				v.File = filepath.Base(x.Video)
 			}
@@ -624,7 +636,7 @@ func (s *Server) state() any {
 		shows = append(shows, m)
 	}
 	ev := s.eng.Events(6)
-	return map[string]any{"shows": shows, "health": s.eng.Health(), "days": s.eng.Days(), "dayNote": dayNote(c), "ais": s.ais(), "accounts": s.accounts(), "tg": s.tg.Status(), "events": ev, "lan": s.LANURLs(), "lanOn": c.LAN,
+	return map[string]any{"shows": shows, "health": s.eng.Health(), "days": s.eng.Days(false), "fresh": s.eng.Days(true), "dayNote": dayNote(c), "ais": s.ais(), "accounts": s.accounts(), "tg": s.tg.Status(), "events": ev, "lan": s.LANURLs(), "lanOn": c.LAN,
 		"setup": map[string]bool{"root": c.Root != "", "password": c.PasswordHash != "", "tgKey": c.TG.APIID != 0 && c.TG.APIHash != "", "ai": s.eng.LLM().Enabled()},
 		"proxy": netx.ProxyLabel(), "version": s.Version, "host": hostname(), "web": c.Web}
 }

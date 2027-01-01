@@ -83,6 +83,7 @@ pub struct El {
     pub scroll: Option<String>,
     pub stick: bool,
     pub on: Option<Act>,
+    pub alt: Option<Act>, // 右键
     pub grab: bool,
     pub group: bool,
     pub reveal: bool,
@@ -153,6 +154,7 @@ pub fn new(dir: Dir) -> El {
         scroll: None,
         stick: false,
         on: None,
+        alt: None,
         grab: false,
         group: false,
         reveal: false,
@@ -254,6 +256,11 @@ impl El {
     }
     pub fn on(mut self, f: impl Fn(&mut App) + 'static) -> El {
         self.on = Some(Rc::new(f));
+        self
+    }
+    /// 点右键时做什么，一般是弹出菜单。
+    pub fn alt(mut self, f: impl Fn(&mut App) + 'static) -> El {
+        self.alt = Some(Rc::new(f));
         self
     }
     pub fn disabled(mut self, v: bool) -> El {
@@ -761,6 +768,18 @@ impl El {
             }
         }
         (self.live() && self.vis.has(x, y)).then_some(self)
+    }
+    /// 坐标下最内层能点右键的元素；被弹窗盖住时返回弹窗。
+    pub fn find_alt(&self, x: f32, y: f32) -> Option<&El> {
+        if self.clip && !self.vis.has(x, y) {
+            return None;
+        }
+        for k in self.kids.iter().rev() {
+            if let Some(e) = k.find_alt(x, y) {
+                return Some(e);
+            }
+        }
+        ((self.alt.is_some() || self.block) && self.vis.has(x, y)).then_some(self)
     }
     /// 坐标下最内层的滚动区域。
     pub fn scroller(&self, x: f32, y: f32) -> Option<&El> {

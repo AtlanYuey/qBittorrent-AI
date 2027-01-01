@@ -9,12 +9,14 @@ use crate::logo::logo;
 use crate::os;
 use crate::widgets::*;
 use crate::{col, row, stack};
+use serde_json::Value;
 
 pub mod ai;
 pub mod chat;
 pub mod days;
 pub mod events;
 pub mod guide;
+pub mod seen;
 pub mod settings;
 pub mod shows;
 pub mod subs;
@@ -177,14 +179,45 @@ fn shell(a: &mut App) -> El {
     let at = NAV.iter().position(|p| *p == if page == Page::Show { Page::Shows } else { page }).unwrap_or(0);
     let mark = pill(a, "nav", at, 34., 32., (12., 4.));
     let shows = s.l("shows");
+    // 更新了还没看的排在上面；看过的、还没更新的收进“等更新”。
+    let (new, mut rest): (Vec<&Value>, Vec<&Value>) = shows.iter().partition(|x| !seen::fresh(x).is_empty());
+    rest.retain(|x| !x.b("finished"));
+    rest.sort_by_key(|x| (x.b("paused"), seen::order(x)));
+    let open = a.prefs.rest;
     let mut list = vec![];
-    for x in shows.iter().filter(|x| !x.b("finished")).take(60) {
+    if !new.is_empty() {
+        list.push(text(format!("没看的 {}", new.len())).px(12.).semi().color(t.faint).trbl(14., 0., 6., 10.));
+    }
+    let (k, n) = (new.len(), rest.len());
+    for (i, x) in new.into_iter().chain(rest).enumerate() {
+        if i == k {
+            let e = row![text(format!("等更新 {n}")).px(12.).semi().color(t.faint).grow(), icon(if open { Icon::Above } else { Icon::Down }, 12., t.faint)];
+            let e = e.pads(0., 10.).h(28.).r(4.).over(t.hover).on(|a| {
+                a.prefs.rest = !a.prefs.rest;
+                a.prefs.save();
+            });
+            list.push(col![e].trbl(8., 0., 2., 0.));
+        }
+        if i >= k && !open {
+            break;
+        }
         let id = x.s("id").to_string();
         let on = page == Page::Show && a.show_id == id;
         let live = x.l("eps").iter().any(|e| e.s("state") == "downloading");
-        let dot = if live { row![].size(6., 6.).r(3.).bg(t.accent) } else { row![].size(6., 6.) };
-        list.push(row![cover(&t, x.s("image"), 20., 28., 3.), text(x.s("name")).px(13.).lines(1).grow().color(if x.b("paused") { t.faint } else { t.text }), dot]
-            .gap(9.).pads(0., 10.).h(36.).r(4.).bg(if on { t.hover } else { t.tint.a(0.) }).over(t.hover).on(move |a| a.open_show(&id)));
+        let i2 = id.clone();
+        let count = seen::fresh(x).iter().filter(|e| e.s("state") == "done").count();
+        let end = if i >= k {
+            text(seen::next(x)).px(11.).color(t.faint).lines(1)
+        } else if live {
+            row![].size(6., 6.).r(3.).bg(t.accent)
+        } else {
+            text(count.max(1).to_string()).px(11.).lh(16.).semi().color(t.accent).lines(1).bg(t.accent.a(0.14)).pads(0., 6.).r(8.)
+        };
+        list.push(row![cover(&t, x.s("image"), 20., 28., 3.), text(x.s("name")).px(13.).lines(1).grow().color(if x.b("paused") { t.faint } else if i >= k { t.soft } else { t.text }), end]
+            .gap(9.).pads(0., 10.).h(36.).r(4.).bg(if on { t.hover } else { t.tint.a(0.) }).over(t.hover).on(move |a| a.open_show(&id)).alt(move |a| {
+                let l = seen::show_menu(a, &i2);
+                a.popup(l);
+            }));
     }
     let side = col![
         row![logo(20.), text(NAME).px(13.).semi().lines(1)].gap(10.).h(BAR).trbl(0., 0., 0., 21.).grab(),
@@ -195,7 +228,7 @@ fn shell(a: &mut App) -> El {
             nav(Icon::Pulse, "运行记录", Page::Events, if down > 0 { format!("↓ {down}") } else { String::new() }),
             nav(Icon::Gear, "设置", Page::Settings, String::new()),
         ].gap(2.).own(At::Stretch).grow(), mark].trbl(4., 12., 2., 12.),
-        col![(!list.is_empty()).then(|| text("正在追").px(12.).semi().color(t.faint).trbl(14., 0., 6., 10.)), list].gap(1.).trbl(0., 12., 8., 12.).scroll("side").grow_h(),
+        col![list].gap(1.).trbl(0., 12., 8., 12.).scroll("side").grow_h(),
         status(a),
     ].w(224.).bg(t.side);
     let main = match page {

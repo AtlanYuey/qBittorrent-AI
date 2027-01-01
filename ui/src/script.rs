@@ -94,7 +94,7 @@ impl Script {
                     let (x, y) = r.center();
                     if cmd == "click" || cmd == "rclick" {
                         // 目标在滚动区域外时，先滚过去。
-                        if (y > a.ui.size.1 - 4. || y < 4. || a.tree.find(x, y).is_none()) && !late {
+                        if (y > a.ui.size.1 - 4. || y < 4. || (a.tree.find(x, y).is_none() && a.tree.find_alt(x, y).is_none())) && !late {
                             if let Some(k) = a.tree.scroller(a.ui.size.0 * 0.6, a.ui.size.1 * 0.6).and_then(|e| e.scroll.clone())
                                 && let Some(s) = a.ui.scrolls.get_mut(&k)
                                 && s.max > 1.

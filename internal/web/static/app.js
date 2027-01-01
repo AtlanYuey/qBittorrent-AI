@@ -54,12 +54,13 @@ const route = () => location.hash.replace(/^#\/?/, "").split("/");
 // ---- 剧集格 ----
 const needSub = e => e.state === "done" && (e.sub.state === "waiting" || e.sub.state === "failed" || e.sub.state === "");
 function cellClass(e) {
+  if (e.seen && e.state === "done") return "seen";
   if (e.state === "done") return needSub(e) ? "nosub" : "done";
   return { downloading: "down", error: "err", removed: "gone", future: "", waiting: "wait" }[e.state] || "";
 }
 function describe(e) {
   const t = { future: e.air ? e.air.slice(5).replace("-", "月") + "日播出" : "未播出", waiting: e.note || "还没有资源", downloading: "下载中 " + Math.floor(100 * (e.live?.progress || 0)) + "%", error: e.note, removed: "已在 qBittorrent 里删除" };
-  return "第 " + e.label + " 集：" + (e.state === "done" ? (needSub(e) ? "已下好，还缺字幕" : "可以看了") : t[e.state]);
+  return "第 " + e.label + " 集：" + (e.state === "done" ? (e.seen ? "看过了" : needSub(e) ? "已下好，还缺字幕" : "可以看了") : t[e.state]);
 }
 function cell(e, id) {
   const c = h(id ? "a.cell" : "div.cell", { class: cellClass(e), title: describe(e), "aria-label": describe(e), href: id && "#/show/" + id });
@@ -186,16 +187,38 @@ function foundRow(f, i, post) {
     f.state === "pick" && h("div.picks", {}, cs.slice(0, 6).map(x => h("button.pick", { onclick: () => pick(x.id) }, cover(x.image), h("div.grow", {}, h("strong", {}, nm(x)), h("div.small.soft", {}, [x.date, x.platform].filter(Boolean).join(" · ")))))));
 }
 
+// ---- 看过没有 ----
+const landed = e => ["done", "downloading", "error"].includes(e.state);
+const fresh = s => s.eps.filter(e => landed(e) && !e.seen);
+const see = (s, eps, on) => act(async () => { await api("seen", { ID: s.id, Eps: eps.map(e => e.n), On: on }); if (D?.id === s.id) D = await api("show?id=" + encodeURIComponent(s.id)); }, on ? "已标为看过" : "已改回没看").then(redraw);
+function seenItems(s) {
+  const all = fresh(s), done = all.filter(e => e.state === "done"), l = done.length ? done : all, old = s.eps.filter(e => landed(e) && e.seen);
+  if (l.length === 1) return [[`已观看第 ${l[0].label} 集`, () => see(s, l, true)]];
+  if (l.length) return [[`${l.length} 集都已观看`, () => see(s, l, true)], ...l.slice(0, -1).map((e, i) => [`看到第 ${e.label} 集`, () => see(s, l.slice(0, i + 1), true)])];
+  return [old.length && [`第 ${old.at(-1).label} 集改回没看`, () => see(s, old.slice(-1), false)], old.length > 1 && [`${old.length} 集都改回没看`, () => see(s, old, false)]].filter(Boolean);
+}
+
 // ---- 最近更新 ----
+let allDays = false;
 function dayRow(r) {
+  const s = S.shows.find(x => x.id === r.show), m = s ? seenItems(s) : [], old = allDays && r.seen, key = "day" + r.show;
   const st = { ready: ["good", "✓ 可以看了"], sub: ["warn", "还缺字幕"], down: ["", "下载中 " + Math.floor(100 * (r.progress || 0)) + "%"] }[r.state] || ["bad", "出错了"];
-  return h("a.day", { href: "#/show/" + r.show }, h("span.clock", {}, h("span.num", {}, r.clock), r.real && h("small.soft", {}, r.real)), cover(r.image),
-    h("div.grow", {}, h("div.cut", {}, r.name), h("div.small.soft", {}, `第 ${r.eps} 集`, r.state === "error" && r.note && " · " + r.note)), h("span.small", { class: st[0] }, st[1]));
+  const go = h("a", { href: "#/show/" + r.show, oncontextmenu: ev => { if (m.length) { ev.preventDefault(); openMenu = key; redraw(); } } }, h("span.clock", {}, h("span.num", {}, r.clock), r.real && h("small.soft", {}, r.real)), cover(r.image),
+    h("div.grow", {}, h("div.cut", {}, r.name), h("div.small.soft", {}, `第 ${r.eps} 集`, r.state === "error" && r.note && " · " + r.note)), old ? h("span.small.soft", {}, "看过了") : h("span.small", { class: st[0] }, st[1]));
+  return h("div.day", { class: old && "old" }, go, m.length > 0 && menu(key, m, "···"));
+}
+// 一集都还没更新的番，写上什么时候播。
+function waitRow(s) {
+  const e = s.eps.find(x => x.state !== "removed");
+  return h("div.day", {}, h("a", { href: "#/show/" + s.id }, h("span.clock"), cover(s.image), h("div.grow.cut", {}, s.name), h("span.small.soft", {}, s.paused ? "已暂停" : e ? (e.state === "future" ? describe(e).split("：")[1] : "等资源") : "")));
 }
 function days() {
-  const l = S.days || [];
-  page("", h("div.narrow", {}, setupList(true), l.length ? l.map(d => h("section.panel.block", {}, h("header", {}, h("h2", {}, d.title), d.ago < 2 && h("span.small.good", {}, d.ago ? "昨天" : "今天")), d.rows.map(dayRow)))
-    : h("section.panel", {}, h("div.empty", {}, "还没有更新。每部番最近一次更新的日期和时间会列在这里。", !S.shows.length && h("p", {}, h("a.btn.main", { href: "#/chat" }, "添加番剧")))), h("p.small.soft.daynote", {}, S.dayNote, "　", h("a", { href: "#/set/days" }, "调整"))));
+  const l = (allDays ? S.days : S.fresh) || [], n = S.fresh.reduce((n, d) => n + d.rows.length, 0), air = s => s.eps.find(x => x.state !== "removed")?.air || "9";
+  const wait = allDays ? S.shows.filter(s => !s.eps.some(landed)).sort((a, b) => a.paused - b.paused || (air(a) < air(b) ? -1 : air(a) > air(b) ? 1 : 0)) : [];
+  const tab = (t, on) => h("button", { type: "button", "aria-pressed": String(allDays === on), onclick: () => { allDays = on; days(); } }, t);
+  page("", h("div.narrow", {}, setupList(true), S.days.length > 0 && h("div.seg", {}, tab("没看的" + (n ? " " + n : ""), false), tab("全部", true)), l.length ? l.map(d => h("section.panel.block", {}, h("header", {}, h("h2", {}, d.title), d.ago < 2 && h("span.small.good", {}, d.ago ? "昨天" : "今天")), d.rows.map(dayRow)))
+    : S.days.length ? h("section.panel", {}, h("div.empty", {}, h("strong", {}, "都看完了"), h("div.small", {}, "有新的一集更新，就会出现在这里。看过的在“全部”里。")))
+    : h("section.panel", {}, h("div.empty", {}, "还没有更新。每部番最近一次更新的日期和时间会列在这里。", !S.shows.length && h("p", {}, h("a.btn.main", { href: "#/chat" }, "添加番剧")))), wait.length > 0 && h("section.panel.block", {}, h("header", {}, h("h2", {}, "还没更新"), h("span.small.soft", {}, wait.length + " 部")), wait.map(waitRow)), h("p.small.soft.daynote", {}, S.dayNote, "　", h("a", { href: "#/set/days" }, "调整"))));
 }
 
 // ---- 追番列表 ----
@@ -203,7 +226,7 @@ function list() {
   page("shows", h("div.cols", {},
     h("div", {},
       h("section.panel", {}, S.shows.length ? S.shows.map(showRow) : h("div.empty", {}, "还没有在追的番。到“添加番剧”里说一句想追什么就行。")),
-      S.shows.length > 0 && h("div.legend", {}, [["done", "可以看"], ["nosub", "缺字幕"], ["down", "下载中"], ["wait", "等资源"], ["", "未播出"]].map(([c, t]) => h("span", {}, h("i.cell", { class: c }), t)))),
+      S.shows.length > 0 && h("div.legend", {}, [["done", "可以看"], ["nosub", "缺字幕"], ["seen", "看过了"], ["down", "下载中"], ["wait", "等资源"], ["", "未播出"]].map(([c, t]) => h("span", {}, h("i.cell", { class: c }), t)))),
     h("aside.panel", {}, h("div.pad", {}, h("h2", {}, "最近记录")), feed(S.events || []))));
 }
 
@@ -242,7 +265,7 @@ function drawShow() {
       h("div.row", { class: "acts" },
         h("button.btn.main", { onclick: () => post("show/check", {}, "正在检查更新") }, "检查更新"),
         h("button.btn", { onclick: () => post(s.paused ? "show/resume" : "show/pause", {}, s.paused ? "已继续" : "已暂停") }, s.paused ? "继续追" : "暂停"),
-        menu("show", [["不追了…", () => removeDialog(s), "danger"]], "更多"),
+        menu("show", [...seenItems(s), ["不追了…", () => removeDialog(s), "danger"]], "更多"),
         h("span.small.soft", {}, "上次检查 " + (when(s.lastCheck) || "还没有"), !s.paused && !zero(s.nextCheck) && "，下次 " + when(s.nextCheck))))),
     h("section.panel.block", {}, h("header", {}, h("h2", {}, "剧集")), s.eps.length ? s.eps.map(e => epRow(s, e, post)) : h("div.empty", {}, "还没有剧集信息")),
     subPanel(s, post),
@@ -257,25 +280,28 @@ function epRow(s, e, post) {
     h("div.small.soft", {}, l && size(l.size) + `，做种者 ${l.seeds}`)]
     : e.state === "done" ? [h("div.cut", { title: e.file }, e.file), h("div.small.soft", {}, e.batch ? h("span.tag", {}, "合集") : e.fallback && h("span.tag.amber", {}, "备用源"), l ? ` 做种中，分享率 ${l.ratio.toFixed(2)}` : "")]
     : h("div", { class: e.state === "error" ? "bad" : "soft" }, e.state === "future" ? describe(e).split("：")[1] : e.note || { waiting: "还没有资源", removed: "已在 qBittorrent 里删除" }[e.state]);
-  const m = [];
+  const m = landed(e) ? [[e.seen ? "改回没看" : "已观看", () => see(s, [e], !e.seen)]] : [];
   if (e.state === "done") {
     m.push(["换一个字幕", () => post("ep/othersub", { N: e.n }, "正在找其他字幕")], ["上传字幕…", () => upload(s, e, post)]);
     if (e.sub.file) m.push(["调整字幕时间…", () => shift(s, e, post)]);
   }
   if (["done", "downloading", "error", "removed"].includes(e.state)) m.push(["换一个种子", () => ask("换一个种子", `会删除第 ${e.label} 集现在的文件，改用其他种子重新下载。`, "换种子", () => post("ep/other", { N: e.n }, "正在换种子"))], ["重新下载", () => ask("重新下载", `会删除第 ${e.label} 集现在的文件，再下载一次。`, "重新下载", () => post("ep/redo", { N: e.n }, "已重新开始"))]);
-  return h("div.ep", { class: e.state === "future" && "future" }, cell(e),
-    h("div", {}, h("div.small.soft.cut", {}, e.name), video, e.state === "done" && e.note && h("div.small.warn", {}, e.note), e.title && h("div.small.soft.cut", { title: e.title }, e.title)),
+  const right = ev => { if (m.length) { ev.preventDefault(); openMenu = "ep" + e.n; drawShow(); } };
+  return h("div.ep", { class: e.state === "future" ? "future" : landed(e) && e.seen && "old", oncontextmenu: right }, cell(e),
+    h("div", {}, h("div.small.soft.cut", {}, e.name, landed(e) && e.seen && " 看过了"), video, e.state === "done" && e.note && h("div.small.warn", {}, e.note), e.title && h("div.small.soft.cut", { title: e.title }, e.title)),
     h("div.s", {}, e.state === "done" && [h("div", { class: needSub(e) ? "warn" : "" }, "字幕：" + (subText[e.sub.state] || "处理中")),
       h("div.small.soft", { title: e.sub.from }, e.sub.detail, e.sub.manual ? `（手动平移 ${(e.sub.manual / 1000).toFixed(1)} 秒）` : "", e.sub.state === "waiting" && !zero(e.sub.next) && "，" + when(e.sub.next) + " 再试")]),
     m.length ? menu("ep" + e.n, m) : h("span"));
 }
+// 有菜单的两个页面重画一遍。
+function redraw() { const [r] = route(); if (r === "show" && D) drawShow(); else if (!r) days(); }
 function menu(key, items, label = "操作") {
-  const box = h("div.menu", {}, h("button.btn", { class: key === "show" ? "" : "slim", "aria-haspopup": "true", "aria-expanded": String(openMenu === key), onclick: ev => { ev.stopPropagation(); openMenu = openMenu === key ? null : key; drawShow(); } }, label));
-  if (openMenu === key) box.append(h("div", {}, items.map(([t, f, c]) => h("button", { class: c, onclick: () => { openMenu = null; drawShow(); f(); } }, t))));
+  const box = h("div.menu", {}, h("button.btn", { class: key === "show" ? "" : "slim", "aria-haspopup": "true", "aria-expanded": String(openMenu === key), onclick: ev => { ev.stopPropagation(); openMenu = openMenu === key ? null : key; redraw(); } }, label));
+  if (openMenu === key) box.append(h("div", {}, items.map(([t, f, c]) => h("button", { class: c, onclick: () => { openMenu = null; redraw(); f(); } }, t))));
   return box;
 }
-document.addEventListener("click", () => { if (openMenu) { openMenu = null; if (route()[0] === "show") drawShow(); } });
-document.addEventListener("keydown", e => { if (e.key === "Escape" && openMenu) { openMenu = null; drawShow(); } });
+document.addEventListener("click", () => { if (openMenu) { openMenu = null; redraw(); } });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && openMenu) { openMenu = null; redraw(); } });
 function subPanel(s, post) {
   const on = k => (s.subPick || "") === k, row = (k, title, tags, note) => h("div.track", { class: on(k) && "now" }, h("span"), h("div.grow", {}, h("div.row", {}, h("strong", {}, title), tags), h("div.small.soft", {}, note)),
     on(k) ? h("span.tag.src", {}, "正在用") : h("button.btn.slim", { onclick: () => post("subs/pick", { Key: k }, "已选定，已下好的集会马上换") }, "用这个"));

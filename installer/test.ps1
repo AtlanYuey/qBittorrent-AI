@@ -190,6 +190,10 @@ Allow-Toast
 $id = (Api state).shows[0].id
 $old = Get-Process ay-core; Stop-Process $old -Force; $null = $old.WaitForExit(5000)
 $s = [IO.File]::ReadAllText("$data\state.json")
+# 顺便放进两集已经下好的，后面检查“已观看”。
+$now = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+$eps = (90, 91 | ForEach-Object { "`"$_`":{`"n`":$_,`"state`":`"done`",`"added`":`"$now`",`"born`":`"$now`",`"doneAt`":`"$now`",`"progress`":1,`"sub`":{`"state`":`"hard`"}}" }) -join ','
+$s = ([regex]'"eps":\{').Replace($s, ('"eps":{' + $eps + ','), 1).Replace("$eps,}", "$eps}")
 [IO.File]::WriteAllText("$data\state.json", $s.Replace('"news":null', "`"news`":[{`"id`":1,`"time`":`"2027-01-01T12:00:00Z`",`"show`":`"$id`",`"n`":12}]"))
 Start-Process "$dir\ay-core.exe" -ArgumentList '--tray'; $null = Until 20 { Api state }
 $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -205,10 +209,12 @@ Check '点图标能再打开' ($p) "$($sw.ElapsedMilliseconds) 毫秒"
 if ($p) { Start-Sleep 2; $p.CloseMainWindow() | Out-Null; Start-Sleep 2 }
 # 界面开着、停在别的页面时点通知，会转到“最近更新”。
 $job = Start-ThreadJob { Start-Sleep 9; [Win]::PostMessageW([Win]::FindWindowW('AYAnimeTray', [NullString]::Value), 0x8001, [IntPtr]::Zero, [IntPtr]0x405) }
-Run-UI 'jump' @('click 设置', 'wait 关掉窗口后留在右下角', 'scroll 900', 'sleep 500', 'shot x3', 'wait 还没有更新 30')
+Run-UI 'jump' @('click 设置', 'wait 关掉窗口后留在右下角', 'scroll 900', 'sleep 500', 'shot x3', 'wait 列在前一天 30')
 Remove-Job $job -Force
 Run-UI 'stay' @('click 设置', 'wait 关掉窗口后留在右下角', 'scroll 900', 'sleep 500', 'click 关掉窗口后留在右下角', 'sleep 800')
 Check '可以改成关窗就退出' (-not (Tray) -and -not (RunKey).'AY-Anime') "$(@(Tray).Count) $((RunKey).'AY-Anime')"
+Run-UI 'seen' @('wait 没看的', 'rclick 第 90-91 集', 'wait 2 集都已观看', 'sleep 500', 'shot s0', 'click 看到第 90 集', 'wait 已标为看过', 'rclick 第 91 集', 'click 已观看第 91 集', 'wait 都看完了', 'sleep 600', 'shot s1', 'click 全部', 'wait 看过了', 'click 等更新', 'sleep 800', 'shot s2')
+Check '在连接端标的“已观看”存到了主端' (@((Api state).shows.eps | Where-Object seen).Count -eq 2) "$(@((Api state).shows.eps | Where-Object seen).label -join ',')"
 Remove-Item Env:AY_DATA
 Check '设备列表里有这台' (@(Api devices).Count -ge 1) (@(Api devices).name -join '、')
 

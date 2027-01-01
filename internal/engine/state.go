@@ -85,6 +85,7 @@ type Ep struct {
 	Sub       Sub          `json:"sub"`
 	SubPick   string       `json:"subPick"` // 单独给这一集指定的字幕来源；auto 表示自动，空表示跟随整部番
 	Inside    []Inside     `json:"inside"`
+	Seen      bool         `json:"seen,omitempty"` // 用户标了“已观看”
 }
 
 // Old 是等待被替换的旧版本。

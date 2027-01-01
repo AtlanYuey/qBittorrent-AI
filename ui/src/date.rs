@@ -75,6 +75,22 @@ pub fn day(s: &str) -> String {
     }
 }
 
+/// 播出日期写短一点："今天"、"明天"、六天以内写周几，更远的写 1/13。
+pub fn soon(s: &str) -> String {
+    short(s, (now() + os::utc_offset()).div_euclid(86400))
+}
+fn short(s: &str, today: i64) -> String {
+    let n = |a: usize, b: usize| s.get(a..b).and_then(|x| x.parse::<i64>().ok());
+    let (Some(y), Some(m), Some(d)) = (n(0, 4), n(5, 7), n(8, 10)) else { return String::new() };
+    let at = days(y, m, d);
+    match at - today {
+        0 => "今天".into(),
+        1 => "明天".into(),
+        2..=6 => format!("周{}", ["四", "五", "六", "日", "一", "二", "三"][at.rem_euclid(7) as usize]),
+        _ => format!("{m}/{d}"),
+    }
+}
+
 pub fn size(n: f64) -> String {
     let (mut n, mut i) = (n, 0);
     while n >= 1000. && i < 4 {
@@ -93,6 +109,10 @@ mod tests {
         assert_eq!(super::parse("0001-01-01T00:00:00Z"), None);
         assert_eq!(super::civil(super::days(2028, 2, 29)), (2028, 2, 29));
         assert_eq!(super::day("2026-10-05"), "10月5日");
+        let today = super::days(2027, 1, 1); // 周五
+        for (s, w) in [("2027-01-01", "今天"), ("2027-01-02", "明天"), ("2027-01-03", "周日"), ("2027-01-07", "周四"), ("2027-01-08", "1/8"), ("2026-12-31", "12/31"), ("", "")] {
+            assert_eq!(super::short(s, today), w);
+        }
         assert_eq!(super::size(1.5e9), "1.4 GB");
     }
 }

@@ -26,6 +26,9 @@ func (e *Engine) tell(sh *Show, n float64, note string) {
 	told := false
 	e.db.view(func(s *State) {
 		told = slices.ContainsFunc(s.News, func(x News) bool { return x.Show == sh.ID && x.N == n })
+		if x := s.Shows[sh.ID]; x != nil && x.Eps[EpKey(n)] != nil {
+			told = told || x.Eps[EpKey(n)].Seen // 字幕配好之前就看过了
+		}
 	})
 	if told {
 		return

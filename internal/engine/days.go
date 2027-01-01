@@ -27,6 +27,7 @@ type DayRow struct {
 	State    string    `json:"state"` // ready=可以看、sub=缺字幕、down=下载中、error
 	Progress float64   `json:"progress"`
 	Note     string    `json:"note"`
+	Seen     bool      `json:"seen"` // 这一行的集数都看过了
 }
 
 // Day 是“最近更新”里的一天。
@@ -47,8 +48,14 @@ func DayOf(t time.Time, end int, loc *time.Location) time.Time {
 	return time.Date(y, m, d, 0, 0, 0, 0, loc)
 }
 
+// Landed 表示这一集已经更新：下好了、正在下，或者下载出错。
+func (x *Ep) Landed() bool {
+	return x.State == EpDownloading || x.State == EpDone || x.State == EpError
+}
+
 // Days 把在追的番按最近一次更新的日期排好，新的在前。每部番只出现一次，没有更新的日子不列。
-func (e *Engine) Days() []Day {
+// fresh 为 true 时只算没看过的集，并把这部番没看的集数都写在一行里。
+func (e *Engine) Days(fresh bool) []Day {
 	c, now := e.cfg.Get(), e.now()
 	loc := c.Zone()
 	today := DayOf(now, c.DayEnd, loc)
@@ -70,7 +77,7 @@ func (e *Engine) Days() []Day {
 		for id, sh := range s.Shows {
 			var got []*Ep
 			for _, x := range sh.Sorted() {
-				if x.State == EpDownloading || x.State == EpDone || x.State == EpError {
+				if x.Landed() && !(fresh && x.Seen) {
 					got = append(got, x)
 				}
 			}
@@ -79,14 +86,17 @@ func (e *Engine) Days() []Day {
 			}
 			// 以最新的一集为准；同一天到的其他集数并在一起。
 			ago, _ := when(got[len(got)-1])
-			r := DayRow{Show: id, Name: sh.Name, Image: sh.Subject.Image, State: "ready", Progress: 1}
+			r := DayRow{Show: id, Name: sh.Name, Image: sh.Subject.Image, State: "ready", Progress: 1, Seen: true}
 			var n []float64
 			for _, x := range got {
 				d, at := when(x)
+				if fresh || d == ago {
+					n = append(n, x.N)
+				}
 				if d != ago {
 					continue
 				}
-				n = append(n, x.N)
+				r.Seen = r.Seen && x.Seen
 				if at.After(r.At) {
 					r.At, r.Clock = at, at.Format("15:04")
 				}

@@ -25,6 +25,8 @@ pub fn lacks_sub(e: &Value) -> bool {
 fn cell(t: &Theme, e: &Value, size: f32) -> El {
     let st = e.s("state");
     let (bg, fg) = match st {
+        // 看过的只留一圈边。
+        _ if seen::landed(e) && e.b("seen") => (t.tint.a(0.), t.soft),
         "done" if lacks_sub(e) => (t.warn.a(0.2), t.warn),
         "done" => (t.accent.a(if t.dark { 0.85 } else { 0.9 }), t.on_accent),
         "downloading" => (t.accent.a(0.16), t.accent),
@@ -36,7 +38,7 @@ fn cell(t: &Theme, e: &Value, size: f32) -> El {
     let k = if st == "downloading" { e.at("live").f("progress") as f32 } else { 0. };
     let ac = t.accent;
     let fill = (k > 0.).then(|| draw(move |c, r, al| c.fill(rect(r.x, r.y + r.h * (1. - k), r.w, r.h * k), 0., ac.a(0.35 * al))).full());
-    stack![fill, text(e.s("label")).px(size * 0.44).semi().color(fg).lines(1)].size(size, size).r(size * 0.25).bg(bg).clip()
+    stack![fill, text(e.s("label")).px(size * 0.44).semi().color(fg).lines(1)].size(size, size).r(size * 0.25).bg(bg).line(if seen::landed(e) && e.b("seen") { t.faint.a(0.5) } else { t.tint.a(0.) }).clip()
 }
 use crate::theme::Theme;
 
@@ -83,6 +85,7 @@ pub fn list(a: &mut App) -> El {
     let cw = ((w - (n - 1.) * 14.) / n).floor();
     let cards: Vec<El> = shows.iter().map(|x| {
         let id = x.s("id").to_string();
+        let i2 = id.clone();
         let eps = x.l("eps");
         let skip = eps.iter().position(|e| e.s("state") != "done").unwrap_or(eps.len().saturating_sub(1)).saturating_sub(6).min(eps.len().saturating_sub(24));
         let cells: Vec<El> = eps.iter().skip(skip).take(24).map(|e| cell(&t, e, 23.).tip(&format!("第 {} 集：{}", e.s("label"), ep_text(e)))).collect();
@@ -99,7 +102,10 @@ pub fn list(a: &mut App) -> El {
                 row![(!source.is_null()).then(|| tag(&src(source), t.accent)), text(status(x)).px(12.5).color(t.soft).lines(1).grow()].gap(8.),
                 row![hid(skip), cells, hid(left)].gap(4.).wrap().trbl(6., 0., 0., 0.),
             ].gap(4.).grow().own(At::Start)
-        ].gap(14.).pad(12.).r(8.).bg(t.card).line(t.line).over(t.hover).w(cw).min_h(144.).alpha(if x.b("paused") || x.b("finished") { 0.7 } else { 1. }).on(move |a| a.open_show(&id))
+        ].gap(14.).pad(12.).r(8.).bg(t.card).line(t.line).over(t.hover).w(cw).min_h(144.).alpha(if x.b("paused") || x.b("finished") { 0.7 } else { 1. }).on(move |a| a.open_show(&id)).alt(move |a| {
+            let l = seen::show_menu(a, &i2);
+            a.popup(l);
+        })
     }).collect();
     col![bar(a, "我的追番", vec![add, check]), col![row![cards].gap(14.).wrap()].scroll("shows").grow_h().trbl(4., 24., 24., 24.)]
 }
@@ -145,13 +151,15 @@ pub fn detail(a: &mut App) -> El {
                 // 不追了收在菜单里，点了还要再确认，免得误点。
                 more_btn(&t).on(move |a| {
                     let (id, name) = (i3.clone(), name.clone());
-                    a.popup(vec![item("不追了…", move |a| {
+                    let mut l = seen::menu(&a.show);
+                    l.push(item("不追了…", move |a| {
                         let id = id.clone();
                         ask(a, &format!("不再追《{name}》？"), "以后的集不会再下载。", "不追了", true, Some("同时删除已下载的视频和字幕"), move |a, files| {
                             a.act("/api/show/remove", json!({"ID": id, "Files": files}), "已停止追这部番");
                             a.go(Page::Shows);
                         });
-                    }).icon(Icon::Trash).bad()]);
+                    }).icon(Icon::Trash).bad());
+                    a.popup(l);
                 }),
                 dim(&t, when).lines(1).grow()
             ].gap(8.).trbl(10., 0., 0., 0.),
@@ -182,7 +190,7 @@ fn episodes(a: &mut App, s: &Value) -> El {
             tags.push(tag("备用源", t.warn));
         }
         let name = if e.s("name").is_empty() { format!("第 {} 集", e.s("label")) } else { e.s("name").to_string() };
-        let info = match st {
+        let mut info = match st {
             "downloading" if !live.is_null() => format!("{:.0}%，{}/s，共 {}，{} 人做种", (live.f("progress") * 100.).floor(), date::size(live.f("speed")), date::size(live.f("size")), live.i("seeds")),
             "downloading" => "等待 qBittorrent".into(),
             "done" if !live.is_null() => format!("可以看了，做种中，分享率 {:.2}", live.f("ratio")),
@@ -200,14 +208,32 @@ fn episodes(a: &mut App, s: &Value) -> El {
         let sub = (st == "done").then(|| sub_info(&t, s, e));
         let act = (!["future", "waiting"].contains(&st)).then(|| {
             let (id, e) = (id.clone(), e.clone());
-            tool(&t, Icon::More, "更多操作").on(move |a| ep_menu(a, &id, &e))
+            tool(&t, Icon::More, "更多操作").on(move |a| {
+                let l = ep_menu(&id, &e);
+                a.popup_right(l);
+            })
         });
-        rows.push(row![
+        let (i2, e2) = (id.clone(), e.clone());
+        let old = seen::landed(e) && e.b("seen");
+        if old {
+            match st {
+                "done" if !lacks_sub(e) => info = info.replacen("可以看了", "看过了", 1),
+                _ => tags.push(tag("看过了", t.soft)),
+            }
+        }
+        let mut r = row![
             cell(&t, e, 36.),
             col![row![text(name).lines(1), tags].gap(7.), text(info).px(12.5).color(c).lines(2), bar, title, file, warn].gap(1.).grow(),
             sub,
             row![act].w(28.)
-        ].gap(13.).pads(9., 14.).min_h(56.).alpha(if st == "future" { 0.62 } else { 1. }));
+        ].gap(13.).pads(9., 14.).min_h(56.).alpha(if st == "future" || old { 0.62 } else { 1. });
+        if !["future", "waiting"].contains(&st) {
+            r = r.alt(move |a| {
+                let l = ep_menu(&i2, &e2);
+                a.popup(l);
+            });
+        }
+        rows.push(r);
     }
     if rows.is_empty() {
         return empty(&t, Icon::Shows, "还没有剧集信息", "资料库里有了以后会自动出现");
@@ -241,7 +267,7 @@ fn sub_info(t: &Theme, s: &Value, e: &Value) -> El {
     col![row![icon(Icon::Caption, 15., c), text(m).px(13.).color(c).lines(1).grow()].gap(6.), (!d.is_empty()).then(|| dim(t, d).px(12.).lines(2)), temp].gap(1.).w(236.)
 }
 
-fn ep_menu(a: &mut App, id: &str, e: &Value) {
+fn ep_menu(id: &str, e: &Value) -> Vec<Item> {
     let n = e.f("n");
     let label = e.s("label").to_string();
     let post = |path: &'static str, more: Value, ok: &'static str| {
@@ -254,7 +280,7 @@ fn ep_menu(a: &mut App, id: &str, e: &Value) {
             a.act(path, b, ok);
         }
     };
-    let mut l = vec![];
+    let mut l: Vec<Item> = seen::one(id, e).into_iter().collect();
     if e.s("state") == "done" {
         let i2 = id.to_string();
         l.push(item("选字幕来源…", move |a| subs::pick_one(a, &i2, n)).icon(Icon::Caption));
@@ -283,7 +309,7 @@ fn ep_menu(a: &mut App, id: &str, e: &Value) {
         let f = redo.clone();
         ask(a, "重新下载？", &format!("会删除第 {label} 集现在的文件，再下载一次。"), "重新下载", false, None, move |a, _| f(a));
     }).icon(Icon::Refresh));
-    a.popup_right(l);
+    l
 }
 
 fn shift(a: &mut App, id: &str, n: f64) {

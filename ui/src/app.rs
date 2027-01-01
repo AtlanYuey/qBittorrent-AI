@@ -125,6 +125,7 @@ pub struct App {
     pub show: Rc<Value>,
     pub show_id: String,
     pub tab: usize,
+    pub all: bool, // “最近更新”里看全部，还是只看没看的
     pub section: usize,
     pub events: Rc<Value>,
     pub devices: Rc<Value>,
@@ -181,6 +182,7 @@ impl App {
             show: empty.clone(),
             show_id: String::new(),
             tab: 0,
+            all: false,
             section: 0,
             events: empty.clone(),
             devices: empty,
@@ -786,13 +788,8 @@ impl App {
                 return;
             }
         }
-        let Some(e) = self.tree.find(x, y) else {
-            self.blur();
-            return;
-        };
-        let r = e.r;
         if right {
-            if let Kind::Field(f) = &e.kind {
+            if let Some(Kind::Field(f)) = self.tree.find(x, y).map(|e| &e.kind) {
                 let (key, pass) = (f.key.clone(), f.pass);
                 self.focus(&key);
                 self.last_rect = rect(x, y, 0., 0.);
@@ -805,9 +802,19 @@ impl App {
                 l.push(item("粘贴", |a| a.paste()));
                 l.push(item("全选", move |a| a.ui.edit(&key).all()));
                 self.popup(l);
+            } else if self.menu.take().is_none()
+                && let Some(f) = self.tree.find_alt(x, y).and_then(|e| e.alt.clone())
+            {
+                self.last_rect = rect(x, y, 0., 0.);
+                f(self);
             }
             return;
         }
+        let Some(e) = self.tree.find(x, y) else {
+            self.blur();
+            return;
+        };
+        let r = e.r;
         if let Kind::Field(f) = &e.kind {
             let (key, inner, pass) = (f.key.clone(), rect(r.x + e.pad[3], r.y + e.pad[0], r.w - e.pad[1] - e.pad[3], r.h - e.pad[0] - e.pad[2]), f.pass);
             self.focus(&key);

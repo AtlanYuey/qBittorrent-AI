@@ -73,7 +73,7 @@ func TestDays(t *testing.T) {
 		s.Shows["f"] = &Show{ID: "f", Name: "己", Eps: map[string]*Ep{"1": {N: 1, State: EpWaiting}}}
 	})
 	var got []string
-	for _, d := range e.Days() {
+	for _, d := range e.Days(false) {
 		for _, r := range d.Rows {
 			got = append(got, fmt.Sprintf("%s(%d) %s %s %s %s", d.Title, d.Ago, r.Name, r.Eps, r.Clock+r.Real, r.State))
 		}
@@ -87,6 +87,60 @@ func TestDays(t *testing.T) {
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("得到\n%s\n应为\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// 标了“已观看”的从“没看的”里收起来，“全部”里照旧；来了新的一集再出现。
+func TestSeen(t *testing.T) {
+	e, at := newEngine(t, "2026-12-26 20:00")
+	ep := func(n float64, when, state string) *Ep {
+		return &Ep{N: n, State: state, Born: at(when), Progress: 0.4, Sub: Sub{State: SubHard}}
+	}
+	e.save(func(s *State) {
+		s.Shows["a"] = &Show{ID: "a", Name: "甲", Eps: map[string]*Ep{
+			"1": ep(1, "2026-12-12 22:00", EpDone), "2": ep(2, "2026-12-19 22:00", EpDone), "3": ep(3, "2026-12-26 18:00", EpDownloading), "4": {N: 4, State: EpWaiting}}}
+		s.Shows["b"] = &Show{ID: "b", Name: "乙", Eps: map[string]*Ep{"1": ep(1, "2026-12-25 22:00", EpDone)}}
+	})
+	look := func(fresh bool) string {
+		var l []string
+		for _, d := range e.Days(fresh) {
+			for _, r := range d.Rows {
+				l = append(l, fmt.Sprintf("%d:%s%s %s %v", d.Ago, r.Name, r.Eps, r.State, r.Seen))
+			}
+		}
+		return strings.Join(l, "，")
+	}
+	step := func(what, fresh, all string) {
+		t.Helper()
+		if f, a := look(true), look(false); f != fresh || a != all {
+			t.Errorf("%s：没看的 %s，全部 %s", what, f, a)
+		}
+	}
+	see := func(id string, on bool, eps ...float64) {
+		t.Helper()
+		if err := e.See(id, eps, on); err != nil {
+			t.Error(err)
+		}
+	}
+	step("一开始", "0:甲01-03 down false，1:乙01 ready false", "0:甲03 down false，1:乙01 ready false")
+	see("b", true, 1)
+	see("a", true, 1)
+	step("看了一些", "0:甲02-03 down false", "0:甲03 down false，1:乙01 ready true")
+	see("a", true, 3)
+	step("先看了最新的", "7:甲02 ready false", "0:甲03 down true，1:乙01 ready true")
+	see("b", false, 1)
+	step("改回没看", "1:乙01 ready false，7:甲02 ready false", "0:甲03 down true，1:乙01 ready false")
+	see("b", true, 1)
+	e.save(func(s *State) { s.Shows["b"].Eps["2"] = ep(2, "2026-12-26 19:00", EpDone) })
+	step("来了新的一集", "0:乙02 ready false，7:甲02 ready false", "0:乙02 ready false，0:甲03 down true")
+	if e.See("a", []float64{4, 9}, true) == nil || e.See("没有", []float64{1}, true) == nil {
+		t.Error("还没更新的不该能标")
+	}
+	// 字幕配好之前就看过的，不再弹通知。
+	e.tell(e.show("a"), 3, "")
+	e.tell(e.show("b"), 2, "")
+	if r := e.newsAfter(0); r.Title != "乙" {
+		t.Errorf("通知 %+v", r)
 	}
 }
 
@@ -135,7 +189,7 @@ func TestDaysAbroad(t *testing.T) {
 	look := func(now string) string {
 		e.now = func() time.Time { return at(now).In(cet) }
 		var l []string
-		for _, d := range e.Days() {
+		for _, d := range e.Days(false) {
 			for _, r := range d.Rows {
 				l = append(l, fmt.Sprintf("%d:%s@%s", d.Ago, r.Eps, r.Clock+r.Real))
 			}

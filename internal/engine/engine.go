@@ -769,6 +769,23 @@ func (e *Engine) Pause(id string, paused bool) {
 	e.poke()
 }
 
+// See 把几集标为看过，或者改回没看。还没开始下载的集不理会。
+func (e *Engine) See(id string, eps []float64, on bool) error {
+	n := 0
+	e.edit(id, func(s *Show) {
+		for _, x := range eps {
+			if y := s.Eps[EpKey(x)]; y != nil && y.Landed() {
+				y.Seen = on
+				n++
+			}
+		}
+	})
+	if n == 0 {
+		return errors.New("这一集还没有更新")
+	}
+	return nil
+}
+
 // Switch 由用户指定主源；key 为空时恢复自动选择。
 func (e *Engine) Switch(id, key string) error {
 	defer e.lock(id)()
@@ -824,7 +841,7 @@ func (e *Engine) Redo(ctx context.Context, id string, n float64, other bool) err
 		} else {
 			s.Bad = slices.DeleteFunc(s.Bad, func(h string) bool { return h == x.Hash })
 		}
-		s.Eps[EpKey(n)] = &Ep{N: n, State: EpWaiting, Born: x.Born}
+		s.Eps[EpKey(n)] = &Ep{N: n, State: EpWaiting, Born: x.Born, Seen: x.Seen}
 		s.Finished, s.NextCheck = false, time.Time{}
 	})
 	e.Log("info", sh.Name, "重新下载第 %s 集", EpLabel(n))
