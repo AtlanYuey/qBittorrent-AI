@@ -76,7 +76,7 @@ function page(tab, ...body) {
   const link = (k, t) => h("a", { href: "#/" + k, "aria-current": tab === k && "page" }, t);
   $app.replaceChildren(
     h("header.bar", {}, h("div", {},
-      h("a.logo", { href: "#/" }, h("img", { src: "icon.svg", alt: "" }), h("span", {}, "AY-Anime")),
+      h("a.logo", { href: "#/" }, h("img", { src: "icon-s.svg", alt: "" }), h("span", {}, "AY-Anime")),
       h("nav", {}, link("", "最近更新"), link("shows", "我的追番"), link("chat", "添加番剧"), link("log", "运行记录"), link("set", "设置")),
       h("div.lights", {},
         light(q.qbError ? "no" : q.qb ? "ok" : "mid", q.qbError ? "qBittorrent 未连接" : "qBittorrent " + q.qb, "#/set/qb"),
@@ -165,7 +165,7 @@ const plain = t => (t || "").replace(/\*\*|`/g, "").replace(/^\s*[-*] /gm, "• 
 function answer(m) {
   const wait = { look: "正在看图…", think: "正在想…", search: "正在查找番剧资料…", folder: "正在整理文件夹…", write: m.text ? "" : "正在回答…" }[m.state], post = (p, b, t) => act(() => api("chat/" + p, { ID: m.id, ...b }), t);
   const l = m.found || [], sure = l.filter(f => f.state === "sure").length;
-  return h("div.reply", {}, h("img", { src: "icon.svg", alt: "" }), h("div.grow", {},
+  return h("div.reply", {}, h("img", { src: "icon-s.svg", alt: "" }), h("div.grow", {},
     m.text && h("div.text", { class: m.state === "error" && "bad" }, plain(m.text)),
     wait && h("div.row.soft", {}, wait, h("button.btn.slim", { onclick: () => post("stop", {}) }, "停止")),
     (m.notes || []).map(n => h("div", {}, "✓ " + n)),
@@ -571,8 +571,8 @@ function gate(msg) {
   api0().then(s => {
     $app.replaceChildren(h("div.gate", {}, s.hasPassword
       ? h("form.panel", { onsubmit: async e => { e.preventDefault(); const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json", "X-ZF": "1" }, body: JSON.stringify({ Password: pw.value }) }); if (r.ok) boot(); else err.textContent = (await r.json()).error; } },
-        h("div.logo", {}, h("img", { src: "icon.svg", alt: "" }), "AY-Anime"), pw, err, h("button.btn.main", {}, "登录"))
-      : h("form.panel", {}, h("div.logo", {}, h("img", { src: "icon.svg", alt: "" }), "AY-Anime"), h("p", {}, msg || "请先在主端上打开 AY-Anime，到“设置 → 设备与访问”里设置访问密码，然后刷新这个页面。"))));
+        h("div.logo", {}, h("img", { src: "icon-s.svg", alt: "" }), "AY-Anime"), pw, err, h("button.btn.main", {}, "登录"))
+      : h("form.panel", {}, h("div.logo", {}, h("img", { src: "icon-s.svg", alt: "" }), "AY-Anime"), h("p", {}, msg || "请先在主端上打开 AY-Anime，到“设置 → 设备与访问”里设置访问密码，然后刷新这个页面。"))));
     pw.focus();
   });
 }

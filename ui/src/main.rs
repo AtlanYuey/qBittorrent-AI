@@ -12,6 +12,7 @@ mod http;
 mod icons;
 mod json;
 mod link;
+mod logo;
 #[cfg_attr(windows, path = "win/os.rs")]
 #[cfg_attr(not(windows), path = "os_stub.rs")]
 mod os;
@@ -82,7 +83,7 @@ fn main() {
     std::process::exit(s.failed as i32);
 }
 
-/// 用界面里同一个图形生成 icon.ico 和 icon.png。
+/// 把程序图标写到仓库里要用的地方，dir 是仓库的文件夹。改了 logo.rs 后运行一次：cargo run -- --icon ..
 #[cfg(not(windows))]
 fn icon(dir: &std::path::Path) {
     let all = [16u32, 20, 24, 32, 40, 48, 64, 128, 256];
@@ -91,11 +92,7 @@ fn icon(dir: &std::path::Path) {
         .map(|&n| {
             let mut c = soft::Soft::new(n, n, 1., &[]);
             c.pix.fill(tiny_skia::Color::TRANSPARENT);
-            // 四周留一点边，和其他 Windows 图标一样大小。
-            let m = if n >= 32 { n as f32 / 24. } else { 0. };
-            if let el::Kind::Draw(f) = pages::chat::logo(1.).kind {
-                f(&mut c, gfx::rect(m, m, n as f32 - 2. * m, n as f32 - 2. * m), 1.);
-            }
+            logo::paint(&mut c, gfx::rect(0., 0., n as f32, n as f32), 1.);
             c.pix.encode_png().unwrap()
         })
         .collect();
@@ -109,6 +106,7 @@ fn icon(dir: &std::path::Path) {
         at += p.len() as u32;
     }
     pngs.iter().for_each(|p| o.extend(p));
-    std::fs::write(dir.join("icon.ico"), o).unwrap();
-    std::fs::write(dir.join("icon.png"), pngs.last().unwrap()).unwrap();
+    std::fs::write(dir.join("internal/desktop/icon.ico"), o).unwrap();
+    std::fs::write(dir.join("internal/web/static/icon.svg"), logo::svg(false)).unwrap();
+    std::fs::write(dir.join("internal/web/static/icon-s.svg"), logo::svg(true)).unwrap();
 }

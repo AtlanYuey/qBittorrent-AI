@@ -652,7 +652,7 @@ fn about(a: &mut App, _c: &Value) -> El {
     let same = v.is_empty() || v == env!("CARGO_PKG_VERSION");
     let warn = (!same).then(|| tip(&t, Icon::Alert, t.warn, &format!("主端是 {v} 版，这台电脑是 {} 版。建议都装成同一个版本。", env!("CARGO_PKG_VERSION"))));
     col![
-        col![chat::logo(84.).own(At::Center), text(NAME).px(22.).semi().mid(), text(format!("版本 {}", env!("CARGO_PKG_VERSION"))).color(t.soft).mid()].gap(6.).pads(18., 0.),
+        col![logo(84.).own(At::Center), text(NAME).px(22.).semi().mid(), text(format!("版本 {}", env!("CARGO_PKG_VERSION"))).color(t.soft).mid()].gap(6.).pads(18., 0.),
         warn,
         group(&t, vec![
             row![text("项目主页").grow(), link(&t, "github.com/AtlanYuey/qBittorrent-AI", |_| os::open("https://github.com/AtlanYuey/qBittorrent-AI"))].pads(12., 14.),

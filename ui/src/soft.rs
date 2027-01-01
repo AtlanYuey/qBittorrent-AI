@@ -25,6 +25,12 @@ fn paint(c: Color) -> Paint<'static> {
     p
 }
 
+fn blend(a: (f32, f32, Color), b: (f32, f32, Color)) -> Paint<'static> {
+    let q = |i: f32, c: Color| GradientStop::new(i, tiny_skia::Color::from_rgba(c.r, c.g, c.b, c.a).unwrap());
+    let sh = LinearGradient::new(Point::from_xy(a.0, a.1), Point::from_xy(b.0, b.1), vec![q(0., a.2), q(1., b.2)], SpreadMode::Pad, Transform::identity());
+    Paint { shader: sh.unwrap(), ..paint(a.2) }
+}
+
 fn build(segs: &[Seg]) -> Option<Path> {
     let mut b = PathBuilder::new();
     for s in segs {
@@ -209,12 +215,8 @@ impl Canvas for Soft {
     }
     fn gradient(&mut self, r: Rect, radius: f32, a: Color, b: Color) {
         let Some(p) = rounded(r, radius) else { return };
-        let q = |c: Color| tiny_skia::Color::from_rgba(c.r, c.g, c.b, c.a).unwrap();
-        let sh = LinearGradient::new(Point::from_xy(r.x, r.y), Point::from_xy(r.x, r.bottom()), vec![GradientStop::new(0., q(a)), GradientStop::new(1., q(b))], SpreadMode::Pad, Transform::identity());
-        let mut pt = paint(a);
-        pt.shader = sh.unwrap();
         let t = self.t();
-        self.pix.fill_path(&p, &pt, FillRule::Winding, t, self.mask.as_ref());
+        self.pix.fill_path(&p, &blend((r.x, r.y, a), (r.x, r.bottom(), b)), FillRule::Winding, t, self.mask.as_ref());
     }
     fn stroke(&mut self, r: Rect, radius: f32, width: f32, c: Color) {
         if let Some(p) = rounded(r.inset(width / 2.), radius - width / 2.) {
@@ -232,6 +234,12 @@ impl Canvas for Soft {
         } else {
             self.pix.fill_path(&p, &paint(c), FillRule::Winding, t, self.mask.as_ref());
         }
+    }
+    fn shade(&mut self, p: &[Seg], r: Rect, a: (f32, f32, Color), b: (f32, f32, Color)) {
+        let Some(p) = build(p) else { return };
+        let k = r.w / 24.;
+        let t = self.t().pre_translate(r.x, r.y).pre_scale(k, k);
+        self.pix.fill_path(&p, &blend(a, b), FillRule::Winding, t, self.mask.as_ref());
     }
     fn load(&mut self, key: &str, bytes: &[u8], max: u32) -> Option<(u32, u32)> {
         let mut i = image::load_from_memory(bytes).ok()?;

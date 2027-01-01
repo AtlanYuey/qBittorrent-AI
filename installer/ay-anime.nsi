@@ -1,4 +1,4 @@
-﻿; AY-Anime 安装程序。由 build.sh 调用：makensis -DVERSION=2.5.0 -DBIN=文件夹 -DOUT=...
+﻿; AY-Anime 安装程序。由 build.sh 调用：makensis -DVERSION=2.5.1 -DBIN=文件夹 -DOUT=...
 ; 装过 1.x（追番助手）的电脑会直接转换过来，不用先卸载。
 Unicode true
 SetCompressor /SOLID lzma
@@ -222,6 +222,8 @@ Section "-收尾"
   ${If} $Desk == 1
     CreateShortcut "$DESKTOP\${NAME}.lnk" "$INSTDIR\AY-Anime.exe"
   ${EndIf}
+  ; 让资源管理器重新读图标（SHCNE_ASSOCCHANGED），否则桌面上可能还显示旧版的。
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   System::Call 'kernel32::CloseHandle(p $Hold)'
   ; 安装前后台程序在运行的话，装好后马上接着运行，不用等下次开机。
   ${If} $Restart == 1

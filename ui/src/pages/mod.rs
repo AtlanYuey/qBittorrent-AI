@@ -5,6 +5,7 @@ use crate::gfx::*;
 use crate::icons::Icon;
 use crate::json::*;
 use crate::link::Link;
+use crate::logo::logo;
 use crate::os;
 use crate::widgets::*;
 use crate::{col, row, stack};
@@ -185,7 +186,7 @@ fn shell(a: &mut App) -> El {
             .gap(9.).pads(0., 10.).h(36.).r(4.).bg(if on { t.hover } else { t.tint.a(0.) }).over(t.hover).on(move |a| a.open_show(&id)));
     }
     let side = col![
-        row![chat::logo(20.), text(NAME).px(13.).semi().lines(1)].gap(10.).h(BAR).trbl(0., 0., 0., 21.).grab(),
+        row![logo(20.), text(NAME).px(13.).semi().lines(1)].gap(10.).h(BAR).trbl(0., 0., 0., 21.).grab(),
         stack![col![
             nav(Icon::Days, "最近更新", Page::Days, String::new()),
             nav(Icon::Shows, "我的追番", Page::Shows, if shows.is_empty() { String::new() } else { shows.len().to_string() }),

@@ -1,6 +1,6 @@
 [package]
 name = "ay-anime"
-version = "2.5.0"
+version = "2.5.1"
 edition = "2024"
 default-run = "AY-Anime"
 publish = false

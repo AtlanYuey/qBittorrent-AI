@@ -331,6 +331,16 @@ impl Paint {
         unsafe { d.brush.SetColor(&color(c)) };
         Some((&d.ctx, &d.brush))
     }
+    fn blend(&self, a: (f32, f32, Color), b: (f32, f32, Color)) -> Option<(ID2D1RenderTarget, ID2D1LinearGradientBrush)> {
+        unsafe {
+            let rt: ID2D1RenderTarget = self.dev.as_ref()?.ctx.cast().ok()?;
+            let stops = [D2D1_GRADIENT_STOP { position: 0., color: color(a.2) }, D2D1_GRADIENT_STOP { position: 1., color: color(b.2) }];
+            let s = rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP).ok()?;
+            let p = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { x: a.0, y: a.1 }, endPoint: Vector2 { x: b.0, y: b.1 } };
+            let b = rt.CreateLinearGradientBrush(&p, None, &s).ok()?;
+            Some((rt, b))
+        }
+    }
     unsafe fn geometry(&mut self, p: &[Seg]) -> Result<ID2D1PathGeometry1> {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         for s in p {
@@ -492,15 +502,8 @@ impl Canvas for Paint {
         }
     }
     fn gradient(&mut self, r: Rect, radius: f32, top: Color, bottom: Color) {
-        let Some(d) = &self.dev else { return };
-        unsafe {
-            let rt: ID2D1RenderTarget = d.ctx.cast().unwrap();
-            let stops = [D2D1_GRADIENT_STOP { position: 0., color: color(top) }, D2D1_GRADIENT_STOP { position: 1., color: color(bottom) }];
-            let Ok(s) = rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
-            let p = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { x: r.x, y: r.y }, endPoint: Vector2 { x: r.x, y: r.bottom() } };
-            if let Ok(b) = rt.CreateLinearGradientBrush(&p, None, &s) {
-                rt.FillRoundedRectangle(&rounded(r, radius), &b);
-            }
+        if let Some((g, b)) = self.blend((r.x, r.y, top), (r.x, r.bottom(), bottom)) {
+            unsafe { g.FillRoundedRectangle(&rounded(r, radius), &b) }
         }
     }
     fn stroke(&mut self, r: Rect, radius: f32, width: f32, c: Color) {
@@ -521,6 +524,19 @@ impl Canvas for Paint {
         unsafe {
             g.SetTransform(&Matrix3x2 { m11: k, m12: 0., m21: 0., m22: k, m31: r.x, m32: r.y });
             if width > 0. { g.DrawGeometry(&p, b, width / k, &self.round) } else { g.FillGeometry(&p, b, None) }
+            g.SetTransform(&Matrix3x2::identity());
+        }
+    }
+    fn shade(&mut self, p: &[Seg], r: Rect, a: (f32, f32, Color), b: (f32, f32, Color)) {
+        let Ok(p) = (unsafe { self.geometry(p) }) else { return };
+        let k = r.w / 24.;
+        if k <= 0. {
+            return;
+        }
+        let Some((g, b)) = self.blend(a, b) else { return };
+        unsafe {
+            g.SetTransform(&Matrix3x2 { m11: k, m12: 0., m21: 0., m22: k, m31: r.x, m32: r.y });
+            g.FillGeometry(&p, &b, None);
             g.SetTransform(&Matrix3x2::identity());
         }
     }

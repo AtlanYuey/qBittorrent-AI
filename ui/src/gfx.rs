@@ -105,6 +105,8 @@ pub trait Canvas {
     fn stroke(&mut self, r: Rect, radius: f32, width: f32, c: Color);
     /// 画一个 24×24 的矢量图形，缩放到 r。width 为 0 时填充，否则描边。
     fn path(&mut self, p: &[Seg], r: Rect, width: f32, c: Color);
+    /// 同上，填充从 a 点到 b 点的渐变色（坐标也以 24×24 为一格）。
+    fn shade(&mut self, p: &[Seg], r: Rect, a: (f32, f32, Color), b: (f32, f32, Color));
     /// 载入图片，返回像素尺寸。max 为需要的最大边长（像素），更大的会缩小以节省内存。
     fn load(&mut self, key: &str, bytes: &[u8], max: u32) -> Option<(u32, u32)>;
     fn unload(&mut self, key: &str);

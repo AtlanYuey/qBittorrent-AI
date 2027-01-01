@@ -25,7 +25,7 @@ fn frame(a: &mut App, back: bool, title: &str, note: &str, body: El, foot: Vec<E
         if a.step == 0 && a.prefs.role == "client" {
             a.net.stop();
         }
-    }) } else { row![chat::logo(20.), text(NAME).px(13.).semi().lines(1)].gap(10.) };
+    }) } else { row![logo(20.), text(NAME).px(13.).semi().lines(1)].gap(10.) };
     let inner = col![
         text(title).px(24.).semi().mid(),
         text(note).color(t.soft).mid().max_w(520.).own(At::Center),
