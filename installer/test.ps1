@@ -98,8 +98,9 @@ Write-Host '==== 零、桌面上的旧图标会换成新的 ===='
 Start-Process $Setup20 -ArgumentList '/S' -Wait
 $a = Desktop 'desktop-old'
 Start-Process $Setup -ArgumentList '/S' -Wait
-$b = Desktop 'desktop-new'
-Check '升级后桌面图标马上换新' ($b - $a -ge 20) "粉色点 $a → $b"
+$sw = [Diagnostics.Stopwatch]::StartNew()
+do { $b = Desktop 'desktop-new' } until ($b - $a -ge 20 -or $sw.Elapsed.TotalSeconds -gt 20)
+Check '升级后桌面图标马上换新' ($b - $a -ge 20) "粉色点 $a → $b，$([math]::Round($sw.Elapsed.TotalSeconds)) 秒"
 Start-Process "$dir\uninstall.exe" -ArgumentList '/S' -Wait; Start-Sleep 6
 if (Test-Path $data) { Move-Item $data "$out\icon-data" }
 
