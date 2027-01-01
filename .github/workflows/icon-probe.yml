@@ -22,5 +22,6 @@ jobs:
           path: got
           run-id: 53194221307
           github-token: ${{ github.token }}
+      - run: choco install nsis -y --no-progress
       - shell: pwsh
         run: ./installer/probe.ps1 ${{ matrix.how }}
