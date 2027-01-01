@@ -130,3 +130,7 @@ AY-Anime 只检索公开的资源索引，把选中的条目交给你自己的 q
 ## 致谢
 
 思路参考了 [ani-rss](https://github.com/wushuo894/ani-rss) 和 [AutoBangumi](https://github.com/EstrellaXD/Auto_Bangumi)，代码为独立编写。安装包附带 [AtlanYuey Sans R](https://github.com/AtlanYuey/AY-Fonts) 字体，按 SIL Open Font License 1.1 分发。简繁转换的词典来自 [OpenCC](https://github.com/BYVoid/OpenCC)，AI 服务商目录来自 [models.dev](https://models.dev)。用到的全部开源组件和许可写在安装文件夹的 `licenses.txt` 里。番剧信息来自 [Bangumi 番组计划](https://bgm.tv)，资源索引来自 [AnimeGarden](https://animes.garden)、蜜柑计划、Nyaa、AniBT、動漫花園、ACG.RIP、萌番组、末日動漫、MioBT 和漫猫动漫。
+
+## 许可
+
+AY-Anime 的代码按 [MIT 许可证](LICENSE)开放。附带的字体、简繁词典和其他开源组件沿用各自的许可。
