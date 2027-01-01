@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/ass"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/bangumi"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/tg"
+	"github.com/AtlanYuey/AY-Anime/internal/ass"
+	"github.com/AtlanYuey/AY-Anime/internal/bangumi"
+	"github.com/AtlanYuey/AY-Anime/internal/config"
+	"github.com/AtlanYuey/AY-Anime/internal/tg"
 )
 
 type subTG struct{ files map[string]string }

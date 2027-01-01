@@ -1,8 +1,8 @@
-﻿# 在真实 Windows 上检查：装 1.0 → 直接装新版转换 → 数据都在 → 用界面走一遍 → 卸载 → 全新安装 → 从 2.0 升级。
-# 参数：新安装包、1.0 安装包、2.0 安装包、假 AI 程序。
-param([string]$Setup, [string]$OldSetup, [string]$Setup20, [string]$FakeAI)
+﻿# 在真实 Windows 上检查：装 1.0 → 直接装新版转换 → 数据都在 → 用界面走一遍 → 卸载 → 全新安装 → 从 2.0 升级 → 从 2.5.2 换成新版。
+# 参数：新安装包、1.0 安装包、2.0 安装包、2.5.2 安装包、假 AI 程序。
+param([string]$Setup, [string]$OldSetup, [string]$Setup20, [string]$Setup25, [string]$FakeAI)
 $ErrorActionPreference = 'Stop'
-$Setup, $OldSetup, $Setup20, $FakeAI = $Setup, $OldSetup, $Setup20, $FakeAI | ForEach-Object { (Resolve-Path $_).Path }
+$Setup, $OldSetup, $Setup20, $Setup25, $FakeAI = $Setup, $OldSetup, $Setup20, $Setup25, $FakeAI | ForEach-Object { (Resolve-Path $_).Path }
 New-Item -ItemType Directory -Force out | Out-Null
 $out = "$PWD\out"
 $here = $PSScriptRoot
@@ -85,6 +85,7 @@ function Desktop($name) {
   (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 3; Screen-Shot $name | Out-Null
   $b = [System.Drawing.Image]::FromFile("$out\$name.png"); $n = Dots $b 90 800; $b.Dispose(); $n
 }
+function Listed { Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AY-Anime' }
 function Task { Get-ScheduledTask -TaskName AY-Anime -ErrorAction SilentlyContinue }
 function Tray { Get-Process ay-tray -ErrorAction SilentlyContinue }
 function RunKey { Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' }
@@ -123,7 +124,7 @@ Start-Process $Setup -ArgumentList '/S' -Wait
 Check '新程序' ((Test-Path $exe) -and (Test-Path "$dir\ay-core.exe") -and (Test-Path "$dir\fonts\AtlanYueySansSC-Regular.ttf"))
 Check '旧程序已清掉' (-not (Test-Path $old) -and -not (Get-Process ZhuiFan -ErrorAction SilentlyContinue))
 Check '旧卸载项已清掉' (-not (Test-Path 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ZhuiFan'))
-$k = Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AY-Anime'
+$k = Listed
 Check '应用列表' ($k.DisplayName -eq 'AY-Anime' -and $k.InstallLocation -eq $dir) "$($k.DisplayName) $($k.DisplayVersion)"
 Check '防火墙规则' ((Rules 'AY-Anime') -match 'LocalSubnet' -and (Rules 'ZhuiFan') -notmatch 'LocalSubnet')
 $links = @("$env:ProgramData\Microsoft\Windows\Start Menu\Programs", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs", [Environment]::GetFolderPath('Desktop'), "$env:PUBLIC\Desktop") | ForEach-Object { Get-ChildItem $_ -Filter *.lnk -ErrorAction SilentlyContinue } | ForEach-Object Name
@@ -327,7 +328,27 @@ $g = Api ai/chatgpt/start @{}
 Check '能发起 ChatGPT 登录' ($g.url -like 'https://auth.openai.com/api/accounts/authorize?*redirect_uri=http%3A%2F%2F127.0.0.1%3A*%2Fauth%2Fcallback*' -and $g.login) ''
 $w = Invoke-WebRequest "http://127.0.0.1:$((Core).port)/auth/callback?state=x&code=y" -UseBasicParsing -TimeoutSec 20
 Check '来路不明的登录结果不接受' ($w.StatusCode -eq 200 -and $w.Content -like '*没有登录成功*' -and @((Api state).accounts).Count -eq 0) ''
+
+Write-Host '==== 九、从 2.5.2 换成新版（版本号变小） ===='
+$new = (Get-Item $exe).VersionInfo.ProductVersion -replace '^(\d+\.\d+\.\d+).*', '$1'
+Start-Process $Setup25 -ArgumentList '/S' -Wait
+$v = Until 30 { $x = (Api session).version; if ($x -eq '2.5.2') { $x } }
+Check '装好 2.5.2' ($v -eq '2.5.2' -and (Listed).DisplayVersion -eq '2.5.2') $v
+$cf = (Api config).config; $cf.waitHours = 7
+Api config @{ config = $cf } | Out-Null
+$was = Api state
+$task = [bool](Task)
+Start-Process $Setup -ArgumentList '/S' -Wait
+$v = Until 30 { $x = (Api session).version; if ($x -ne '2.5.2') { $x } }
+$e = 'AY-Anime.exe', 'ay-core.exe', 'ay-tray.exe' | ForEach-Object { (Get-Item "$dir\$_").VersionInfo.ProductVersion -replace '^(\d+\.\d+\.\d+).*', '$1' }
+Check '2.5.2 直接换成新版' ($v -and $v -eq $new -and (Listed).DisplayVersion -eq $new -and @($e | Where-Object { $_ -ne $new }).Count -eq 0) "$v，程序文件 $($e -join ' ')"
+$now = Api state
+Check '2.5.2 的设置、追番和 AI 都在' ((Api config).config.waitHours -eq 7 -and @($now.shows).Count -ge 1 -and (@($now.shows.name) -join ',') -eq (@($was.shows.name) -join ',') -and $now.ais.model -eq 'demo-chat-pro') "$(@($now.shows.name) -join ',') $($now.ais.model)"
+Check '开机自启和换之前一样' ([bool](Task) -eq $task) "$task → $([bool](Task))"
+Check '附带开源组件的许可' ((Get-Content "$dir\licenses.txt" -Raw -Encoding utf8) -like '*OpenCC 词典*') ''
 Get-Content "$data\ay-anime.log" -Encoding utf8 | Select-Object -Last 10 | Write-Host
+Start-Process "$dir\uninstall.exe" -ArgumentList '/S' -Wait; Start-Sleep 6
+Check '最后能卸载干净' (-not (Test-Path $dir)) ''
 Stop-Process $fake -Force
 if ($failed) { exit 1 }
 exit 0

@@ -14,11 +14,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/ass"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/llm"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/mkv"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/release"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/tg"
+	"github.com/AtlanYuey/AY-Anime/internal/ass"
+	"github.com/AtlanYuey/AY-Anime/internal/llm"
+	"github.com/AtlanYuey/AY-Anime/internal/mkv"
+	"github.com/AtlanYuey/AY-Anime/internal/release"
+	"github.com/AtlanYuey/AY-Anime/internal/tg"
 )
 
 // 视频自带的两种字幕来源。Telegram 上的编号是 “tg|平台|语言”。

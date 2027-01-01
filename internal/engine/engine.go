@@ -15,17 +15,17 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/bangumi"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/chatgpt"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/llm"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/netx"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/picker"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/qbit"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/release"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/source"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/tg"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/zh"
+	"github.com/AtlanYuey/AY-Anime/internal/bangumi"
+	"github.com/AtlanYuey/AY-Anime/internal/chatgpt"
+	"github.com/AtlanYuey/AY-Anime/internal/config"
+	"github.com/AtlanYuey/AY-Anime/internal/llm"
+	"github.com/AtlanYuey/AY-Anime/internal/netx"
+	"github.com/AtlanYuey/AY-Anime/internal/picker"
+	"github.com/AtlanYuey/AY-Anime/internal/qbit"
+	"github.com/AtlanYuey/AY-Anime/internal/release"
+	"github.com/AtlanYuey/AY-Anime/internal/source"
+	"github.com/AtlanYuey/AY-Anime/internal/tg"
+	"github.com/AtlanYuey/AY-Anime/internal/zh"
 )
 
 const (

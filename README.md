@@ -1,4 +1,8 @@
+<img src="internal/web/static/icon.svg" width="112" alt="">
+
 # AY-Anime
+
+**[下载最新版](https://github.com/AtlanYuey/AY-Anime/releases/latest)** · 64 位 Windows 10 或更新版本
 
 装在 Windows 上的自动追番程序。说一句“我要追《FX 战士久留美》”，或者发一张新番表的图，之后的找源、下载、补集、配字幕、改名都由它完成。
 
@@ -24,14 +28,14 @@
 需要 64 位 Windows 10 或更新版本。主端还需要 qBittorrent 4.4 以上（增强版也可以）。
 
 1. 主端：在 qBittorrent 的“工具 → 选项 → Web UI”里勾选启用，设好用户名和密码，记下端口。
-2. 运行 `AY-Anime-Setup-2.5.2.exe`。安装包没有数字签名，Windows 可能提示“已保护你的电脑”，点“更多信息 → 仍要运行”。
+2. 从[发布页](https://github.com/AtlanYuey/AY-Anime/releases/latest)下载 `AY-Anime-Setup-0.0.1.zip`，解压后运行里面的安装程序。安装包没有数字签名，Windows 可能提示“已保护你的电脑”，点“更多信息 → 仍要运行”。
 3. 第一次打开时选“主端”或“连接端”，按引导走完就能用。
 
 qBittorrent 和主端要装在同一台电脑上，因为程序需要直接读写下载好的文件。
 
 ### 升级
 
-从 2.0 或追番助手（1.x）升级都一样：直接运行新安装包，不用先卸载。在追的番、设置、Telegram 登录和已下载的文件都会保留；从 1.x 升级时，开机自启、防火墙规则和快捷方式会一并换过来。
+直接运行新安装包，不用先卸载。公开发布前的测试版（追番助手 1.x、AY-Anime 2.x）也一样，版本号从 0.0.1 重新算起，不影响覆盖安装。在追的番、设置、Telegram 登录和已下载的文件都会保留；从 1.x 升级时，开机自启、防火墙规则和快捷方式会一并换过来。
 
 ### 连接第二台电脑
 
@@ -119,6 +123,10 @@ Claude 和 Gemini 的会员账号不能这样用：[Anthropic](https://code.clau
 
 测试用 `go test ./...` 和 `cd ui && cargo test`。设置 `LIVE=1` 会访问真实资源站；设置 `QB_A`、`QB_B`、`QB_PORT_B` 会用两个真实的 qBittorrent 跑端到端测试。
 
+## 说明
+
+AY-Anime 只检索公开的资源索引，把选中的条目交给你自己的 qBittorrent 下载，不提供也不存放任何影片和字幕。请遵守所在地的法律，支持正版。
+
 ## 致谢
 
-思路参考了 [ani-rss](https://github.com/wushuo894/ani-rss) 和 [AutoBangumi](https://github.com/EstrellaXD/Auto_Bangumi)，代码为独立编写。安装包附带 [AtlanYuey Sans R](https://github.com/AtlanYuey/AY-Fonts) 字体，按 SIL Open Font License 1.1 分发。番剧信息来自 [Bangumi 番组计划](https://bgm.tv)，资源索引来自 [AnimeGarden](https://animes.garden)、蜜柑计划、Nyaa、AniBT、動漫花園、ACG.RIP、萌番组、末日動漫、MioBT 和漫猫动漫。
+思路参考了 [ani-rss](https://github.com/wushuo894/ani-rss) 和 [AutoBangumi](https://github.com/EstrellaXD/Auto_Bangumi)，代码为独立编写。安装包附带 [AtlanYuey Sans R](https://github.com/AtlanYuey/AY-Fonts) 字体，按 SIL Open Font License 1.1 分发。简繁转换的词典来自 [OpenCC](https://github.com/BYVoid/OpenCC)，AI 服务商目录来自 [models.dev](https://models.dev)。用到的全部开源组件和许可写在安装文件夹的 `licenses.txt` 里。番剧信息来自 [Bangumi 番组计划](https://bgm.tv)，资源索引来自 [AnimeGarden](https://animes.garden)、蜜柑计划、Nyaa、AniBT、動漫花園、ACG.RIP、萌番组、末日動漫、MioBT 和漫猫动漫。

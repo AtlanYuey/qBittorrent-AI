@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/bangumi"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/release"
+	"github.com/AtlanYuey/AY-Anime/internal/bangumi"
+	"github.com/AtlanYuey/AY-Anime/internal/release"
 )
 
 func TestNames(t *testing.T) {

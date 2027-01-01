@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/bangumi"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/pic"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/source"
+	"github.com/AtlanYuey/AY-Anime/internal/bangumi"
+	"github.com/AtlanYuey/AY-Anime/internal/config"
+	"github.com/AtlanYuey/AY-Anime/internal/pic"
+	"github.com/AtlanYuey/AY-Anime/internal/source"
 )
 
 func waitChat(t *testing.T, c *Chat, id int64) *Msg {

@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/engine"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/llm"
+	"github.com/AtlanYuey/AY-Anime/internal/config"
+	"github.com/AtlanYuey/AY-Anime/internal/engine"
+	"github.com/AtlanYuey/AY-Anime/internal/llm"
 )
 
 type register func(pattern string, open bool, h handler)

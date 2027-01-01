@@ -22,9 +22,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/llm"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/netx"
+	"github.com/AtlanYuey/AY-Anime/internal/config"
+	"github.com/AtlanYuey/AY-Anime/internal/llm"
+	"github.com/AtlanYuey/AY-Anime/internal/netx"
 )
 
 const (

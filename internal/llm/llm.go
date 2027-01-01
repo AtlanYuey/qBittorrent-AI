@@ -18,7 +18,7 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/netx"
+	"github.com/AtlanYuey/AY-Anime/internal/netx"
 )
 
 // Client 是一个已配置的模型。

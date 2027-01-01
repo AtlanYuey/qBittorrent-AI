@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/zh"
+	"github.com/AtlanYuey/AY-Anime/internal/zh"
 )
 
 // SubForm 是字幕在视频里的形式。

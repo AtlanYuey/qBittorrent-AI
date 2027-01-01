@@ -20,11 +20,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/bangumi"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/qbit"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/source"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/tg"
+	"github.com/AtlanYuey/AY-Anime/internal/bangumi"
+	"github.com/AtlanYuey/AY-Anime/internal/config"
+	"github.com/AtlanYuey/AY-Anime/internal/qbit"
+	"github.com/AtlanYuey/AY-Anime/internal/source"
+	"github.com/AtlanYuey/AY-Anime/internal/tg"
 )
 
 // 端到端测试：两个真实的 qBittorrent（A 下载、B 做种）+ ffmpeg 生成的视频。

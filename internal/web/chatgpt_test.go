@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/chatgpt/fakegpt"
+	"github.com/AtlanYuey/AY-Anime/internal/chatgpt/fakegpt"
 )
 
 // 用 ChatGPT 账号登录：浏览器在主端、连接端、手机上三种情况，以及令牌不外泄。

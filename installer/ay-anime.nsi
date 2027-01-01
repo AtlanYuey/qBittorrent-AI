@@ -1,4 +1,4 @@
-﻿; AY-Anime 安装程序。由 build.sh 调用：makensis -DVERSION=2.5.2 -DBIN=文件夹 -DOUT=...
+﻿; AY-Anime 安装程序。由 build.sh 调用：makensis -DVERSION=0.0.1 -DBIN=文件夹 -DOUT=...
 ; 装过 1.x（追番助手）的电脑会直接转换过来，不用先卸载。
 Unicode true
 SetCompressor /SOLID lzma
@@ -138,6 +138,7 @@ Section "${NAME}" SecMain
   File "/oname=AY-Anime.exe" "${BIN}${S}AY-Anime.exe"
   File "/oname=ay-core.exe" "${BIN}${S}ay-core.exe"
   File "/oname=ay-tray.exe" "${BIN}${S}ay-tray.exe"
+  File "/oname=licenses.txt" "${BIN}${S}licenses.txt"
   SetOutPath "$INSTDIR\fonts"
   File "/oname=AtlanYueySansSC-Regular.ttf" "${BIN}${S}fonts${S}AtlanYueySansSC-Regular.ttf"
   File "/oname=AtlanYueySansSC-SemiBold.ttf" "${BIN}${S}fonts${S}AtlanYueySansSC-SemiBold.ttf"
@@ -252,6 +253,7 @@ Section "Uninstall"
   Delete "$INSTDIR\ay-core.exe"
   Delete "$INSTDIR\ay-tray.exe"
   Delete "$INSTDIR\ay-core.lnk"
+  Delete "$INSTDIR\licenses.txt"
   Delete "$INSTDIR\uninstall.exe"
   Delete "$INSTDIR\fonts\AtlanYueySansSC-Regular.ttf"
   Delete "$INSTDIR\fonts\AtlanYueySansSC-SemiBold.ttf"

@@ -1,4 +1,4 @@
-module github.com/AtlanYuey/qBittorrent-AI
+module github.com/AtlanYuey/AY-Anime
 
 go 1.27.5
 
@@ -6,7 +6,6 @@ require (
 	fyne.io/systray v1.12.3
 	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0
 	github.com/gotd/td v0.180.0
-	github.com/longbridgeapp/opencc v0.3.13
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	golang.org/x/crypto v0.62.0
 	golang.org/x/image v0.49.0
@@ -38,8 +37,6 @@ require (
 	github.com/gotd/neo v0.1.5 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect
 	github.com/klauspost/compress v1.19.2 // indirect
-	github.com/liuzl/cedar-go v0.0.0-20170805034717-80a9c64b256d // indirect
-	github.com/liuzl/da v0.0.0-20180704015230-14771aad5b1d // indirect
 	github.com/mattn/go-colorable v0.1.15 // indirect
 	github.com/mattn/go-isatty v0.0.22 // indirect
 	github.com/ogen-go/ogen v1.23.0 // indirect

@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/bangumi"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/qbit"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/source"
+	"github.com/AtlanYuey/AY-Anime/internal/bangumi"
+	"github.com/AtlanYuey/AY-Anime/internal/config"
+	"github.com/AtlanYuey/AY-Anime/internal/qbit"
+	"github.com/AtlanYuey/AY-Anime/internal/source"
 )
 
 func tree(t *testing.T, root string) string {

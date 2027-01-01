@@ -16,10 +16,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/engine"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/llm"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/tg"
+	"github.com/AtlanYuey/AY-Anime/internal/config"
+	"github.com/AtlanYuey/AY-Anime/internal/engine"
+	"github.com/AtlanYuey/AY-Anime/internal/llm"
+	"github.com/AtlanYuey/AY-Anime/internal/tg"
 )
 
 type call struct {

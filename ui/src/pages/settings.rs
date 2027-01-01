@@ -655,9 +655,10 @@ fn about(a: &mut App, _c: &Value) -> El {
         col![logo(84.).own(At::Center), text(NAME).px(22.).semi().mid(), text(format!("版本 {}", env!("CARGO_PKG_VERSION"))).color(t.soft).mid()].gap(6.).pads(18., 0.),
         warn,
         group(&t, vec![
-            row![text("项目主页").grow(), link(&t, "github.com/AtlanYuey/qBittorrent-AI", |_| os::open("https://github.com/AtlanYuey/qBittorrent-AI"))].pads(12., 14.),
+            row![text("项目主页").grow(), link(&t, "github.com/AtlanYuey/AY-Anime", |_| os::open("https://github.com/AtlanYuey/AY-Anime"))].pads(12., 14.),
             row![text("字体").grow(), link(&t, "AtlanYuey Sans（SIL OFL 1.1）", |_| os::open("https://github.com/AtlanYuey/AY-Fonts"))].pads(12., 14.),
             row![text("番剧资料").grow(), link(&t, "Bangumi 番组计划", |_| os::open("https://bgm.tv"))].pads(12., 14.),
+            row![text("开源组件").grow(), link(&t, "查看许可", |_| if let Ok(p) = std::env::current_exe() { os::open(&p.with_file_name("licenses.txt").to_string_lossy()) })].pads(12., 14.),
         ])
     ].gap(12.)
 }

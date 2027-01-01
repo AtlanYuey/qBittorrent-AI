@@ -28,12 +28,12 @@ import (
 	"github.com/skip2/go-qrcode"
 	"golang.org/x/crypto/bcrypt"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/ass"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/engine"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/netx"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/qbit"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/tg"
+	"github.com/AtlanYuey/AY-Anime/internal/ass"
+	"github.com/AtlanYuey/AY-Anime/internal/config"
+	"github.com/AtlanYuey/AY-Anime/internal/engine"
+	"github.com/AtlanYuey/AY-Anime/internal/netx"
+	"github.com/AtlanYuey/AY-Anime/internal/qbit"
+	"github.com/AtlanYuey/AY-Anime/internal/tg"
 )
 
 //go:embed static

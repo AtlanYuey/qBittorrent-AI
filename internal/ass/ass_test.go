@@ -11,7 +11,7 @@ import (
 
 	"golang.org/x/text/encoding/traditionalchinese"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/mkv"
+	"github.com/AtlanYuey/AY-Anime/internal/mkv"
 )
 
 const sample = `[Script Info]

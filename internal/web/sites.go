@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/source"
+	"github.com/AtlanYuey/AY-Anime/internal/config"
+	"github.com/AtlanYuey/AY-Anime/internal/source"
 )
 
 type siteRow struct {

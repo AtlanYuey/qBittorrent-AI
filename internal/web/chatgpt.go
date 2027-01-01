@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/chatgpt"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
+	"github.com/AtlanYuey/AY-Anime/internal/chatgpt"
+	"github.com/AtlanYuey/AY-Anime/internal/config"
 )
 
 type accountRow struct {

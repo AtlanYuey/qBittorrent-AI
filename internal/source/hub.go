@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/netx"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/release"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/zh"
+	"github.com/AtlanYuey/AY-Anime/internal/netx"
+	"github.com/AtlanYuey/AY-Anime/internal/release"
+	"github.com/AtlanYuey/AY-Anime/internal/zh"
 )
 
 // Query 是找一部番的条件。

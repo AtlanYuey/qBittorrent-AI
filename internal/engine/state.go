@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/bangumi"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/picker"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/release"
+	"github.com/AtlanYuey/AY-Anime/internal/bangumi"
+	"github.com/AtlanYuey/AY-Anime/internal/config"
+	"github.com/AtlanYuey/AY-Anime/internal/picker"
+	"github.com/AtlanYuey/AY-Anime/internal/release"
 )
 
 // 每一集的状态。

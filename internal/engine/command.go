@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/bangumi"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/tg"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/zh"
+	"github.com/AtlanYuey/AY-Anime/internal/bangumi"
+	"github.com/AtlanYuey/AY-Anime/internal/tg"
+	"github.com/AtlanYuey/AY-Anime/internal/zh"
 )
 
 // Intent 是对一句话的理解。

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/netx"
+	"github.com/AtlanYuey/AY-Anime/internal/netx"
 )
 
 // Site 是一个资源站。

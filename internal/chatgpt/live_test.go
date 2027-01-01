@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
+	"github.com/AtlanYuey/AY-Anime/internal/config"
 )
 
 // TestLive 用无效的数据碰一下 OpenAI 的真实接口，看参数和错误格式和文档是否一致。设了 LIVE 才运行，不会登录任何账号。

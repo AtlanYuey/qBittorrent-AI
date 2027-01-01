@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/release"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/zh"
+	"github.com/AtlanYuey/AY-Anime/internal/release"
+	"github.com/AtlanYuey/AY-Anime/internal/zh"
 )
 
 // Name 是从字幕文件名里读出的信息，例如 “CHS_FX戰士久留美 12_Crunchyroll.ass”。

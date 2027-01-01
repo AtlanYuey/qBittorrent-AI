@@ -12,11 +12,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/bangumi"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/llm"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/qbit"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/zh"
+	"github.com/AtlanYuey/AY-Anime/internal/bangumi"
+	"github.com/AtlanYuey/AY-Anime/internal/config"
+	"github.com/AtlanYuey/AY-Anime/internal/llm"
+	"github.com/AtlanYuey/AY-Anime/internal/qbit"
+	"github.com/AtlanYuey/AY-Anime/internal/zh"
 )
 
 // 用户习惯先把一季的番名文件夹建好（2027-01 下面几十个），译名常和正式名不一样。

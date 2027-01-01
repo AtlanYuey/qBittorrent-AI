@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/qbit"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/release"
+	"github.com/AtlanYuey/AY-Anime/internal/qbit"
+	"github.com/AtlanYuey/AY-Anime/internal/release"
 )
 
 var videoExt = map[string]bool{".mkv": true, ".mp4": true, ".ts": true, ".avi": true, ".m2ts": true, ".webm": true, ".flv": true, ".mov": true}

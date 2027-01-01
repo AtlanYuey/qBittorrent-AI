@@ -15,7 +15,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
+	"github.com/AtlanYuey/AY-Anime/internal/config"
 )
 
 const (

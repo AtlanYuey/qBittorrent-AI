@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/netx"
+	"github.com/AtlanYuey/AY-Anime/internal/netx"
 )
 
 // 目录由 tools/catalog.py 从 models.dev（MIT）生成。

@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/netx"
+	"github.com/AtlanYuey/AY-Anime/internal/netx"
 )
 
 // Group 是按先后排好的几个 AI：前一个没反应或出错，就换下一个。

@@ -43,12 +43,15 @@ jobs:
         run: |
           git worktree add old 627d903
           git worktree add old2 e58241c
+          git worktree add old25 d2497e2
           # AY-Fonts 1.0 后来重新发布过（只改了版权说明），旧脚本里的校验值跟着换。
           sed -i -e s/b7c50bd46fd469b098a343026d72beaee95203e0624549e8c4234afcde448686/585f275ff52cf9f1ba7c937546f50a84cadbac848dc7ad4682ecf5f6a037f9c1/ -e s/5184c9d69f137a177c02936793e622021d6237e4922f41789a6cf52a0b19a624/dc6d3fac282149cf4b62de77e70aaaed9a91a8fab762ad442656821f8305af9a/ -e s/d059e79fbb6ad5b2aac3f3c87d7a050a9f9f9690818393fa3173c18050cf53b0/ee78c38b941040d9db26f67637010425a3b55f5866f7a0635fdef53564f9bc4f/ old/build.sh old2/build.sh
           (cd old && mkdir -p dist && ./build.sh 1.0.0)
           mkdir -p tools-out && mv old/dist/ZhuiFan-Setup-1.0.0.exe tools-out/
           mkdir -p old2/dist && cp dist/AtlanYuey-*.zip old2/dist/ && ln -s "$PWD/ui/target" old2/ui/target
           (cd old2 && ./build.sh) && cp old2/dist/AY-Anime-Setup-2.0.0.exe tools-out/
+          mkdir -p old25/dist && cp dist/AtlanYuey-*.zip old25/dist/ && ln -s "$PWD/ui/target" old25/ui/target
+          (cd old25 && ./build.sh) && cp old25/dist/AY-Anime-Setup-2.5.2.exe tools-out/
           GOOS=windows CGO_ENABLED=0 go build -o tools-out/fakeai.exe ./tools/fakeai
       - uses: actions/upload-artifact@v7
         with:
@@ -66,7 +69,7 @@ jobs:
           path: got
       - name: 升级、界面、互联、卸载
         shell: pwsh
-        run: ./installer/test.ps1 -Setup (Get-Item got/AY-Anime-Setup/*.exe) -OldSetup got/test-tools/ZhuiFan-Setup-1.0.0.exe -Setup20 got/test-tools/AY-Anime-Setup-2.0.0.exe -FakeAI got/test-tools/fakeai.exe
+        run: ./installer/test.ps1 -Setup (Get-Item got/AY-Anime-Setup/*.exe) -OldSetup got/test-tools/ZhuiFan-Setup-1.0.0.exe -Setup20 got/test-tools/AY-Anime-Setup-2.0.0.exe -Setup25 got/test-tools/AY-Anime-Setup-2.5.2.exe -FakeAI got/test-tools/fakeai.exe
       - name: 上传截图和日志
         if: always()
         uses: actions/upload-artifact@v7

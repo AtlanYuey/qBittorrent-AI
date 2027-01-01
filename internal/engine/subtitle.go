@@ -11,13 +11,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/ass"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/bangumi"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/mkv"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/release"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/tg"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/zh"
+	"github.com/AtlanYuey/AY-Anime/internal/ass"
+	"github.com/AtlanYuey/AY-Anime/internal/bangumi"
+	"github.com/AtlanYuey/AY-Anime/internal/config"
+	"github.com/AtlanYuey/AY-Anime/internal/mkv"
+	"github.com/AtlanYuey/AY-Anime/internal/release"
+	"github.com/AtlanYuey/AY-Anime/internal/tg"
+	"github.com/AtlanYuey/AY-Anime/internal/zh"
 )
 
 func (e *Engine) subtitlesDue(ctx context.Context) {

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/netx"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/zh"
+	"github.com/AtlanYuey/AY-Anime/internal/netx"
+	"github.com/AtlanYuey/AY-Anime/internal/zh"
 )
 
 // base 是接口地址，测试时会换成本地服务。

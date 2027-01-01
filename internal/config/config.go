@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/ass"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/picker"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/source"
+	"github.com/AtlanYuey/AY-Anime/internal/ass"
+	"github.com/AtlanYuey/AY-Anime/internal/picker"
+	"github.com/AtlanYuey/AY-Anime/internal/source"
 )
 
 // Secret 写盘时自动加密。

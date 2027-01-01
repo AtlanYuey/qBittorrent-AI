@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/source"
+	"github.com/AtlanYuey/AY-Anime/internal/source"
 )
 
 // 从 2.0 升级：关掉的站保持关掉，新增的站默认打开，用户改过的来源顺序不动。

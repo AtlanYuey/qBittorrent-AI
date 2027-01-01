@@ -16,8 +16,8 @@ import (
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"golang.org/x/text/encoding/traditionalchinese"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/mkv"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/zh"
+	"github.com/AtlanYuey/AY-Anime/internal/mkv"
+	"github.com/AtlanYuey/AY-Anime/internal/zh"
 )
 
 // File 是一份字幕。

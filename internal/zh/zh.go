@@ -6,43 +6,31 @@ import (
 	"sync"
 	"unicode"
 
-	"github.com/longbridgeapp/opencc"
 	"golang.org/x/text/unicode/norm"
 )
 
 var (
-	once     sync.Once
-	t2s, s2t *opencc.OpenCC
-	tw2sp    *opencc.OpenCC
+	once            sync.Once
+	t2s, s2t, tw2sp converter
 )
 
 func load() {
 	once.Do(func() {
-		t2s, _ = opencc.New("t2s")
-		s2t, _ = opencc.New("s2t")
-		tw2sp, _ = opencc.New("tw2sp")
+		ts := []*dict{open("TSPhrases"), open("TSCharacters")}
+		t2s = converter{ts}
+		s2t = converter{{open("STPhrases"), open("STCharacters")}}
+		tw2sp = converter{{open("TWPhrasesRev"), open("TWVariantsRevPhrases"), open("TWVariantsRev")}, ts}
 	})
 }
 
-func conv(c *opencc.OpenCC, s string) string {
-	if c == nil || s == "" {
-		return s
-	}
-	out, err := c.Convert(s)
-	if err != nil {
-		return s
-	}
-	return out
-}
-
 // ToSimplified 逐字转简体。
-func ToSimplified(s string) string { load(); return conv(t2s, s) }
+func ToSimplified(s string) string { load(); return t2s.convert(s) }
 
 // ToTraditional 逐字转繁体。
-func ToTraditional(s string) string { load(); return conv(s2t, s) }
+func ToTraditional(s string) string { load(); return s2t.convert(s) }
 
 // SubtitleToSimplified 把台湾正体字幕转成大陆用词的简体。
-func SubtitleToSimplified(s string) string { load(); return conv(tw2sp, s) }
+func SubtitleToSimplified(s string) string { load(); return tw2sp.convert(s) }
 
 // Key 把番名归一化：转简体、全角转半角、小写，只保留文字和数字。
 func Key(s string) string {
@@ -84,8 +72,8 @@ func Script(s string) string {
 	if han < 10 || kana*4 > han {
 		return ""
 	}
-	a, b := []rune(s), []rune(conv(t2s, s))
-	c := []rune(conv(s2t, s))
+	a, b := []rune(s), []rune(t2s.convert(s))
+	c := []rune(s2t.convert(s))
 	if len(a) == len(b) {
 		for i := range a {
 			if a[i] != b[i] {

@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
+	"github.com/AtlanYuey/AY-Anime/internal/config"
 )
 
 // DiscoverPort 是局域网自动发现用的 UDP 端口，固定不变，这样管理端口改了也能找到。

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/netx"
+	"github.com/AtlanYuey/AY-Anime/internal/netx"
 )
 
 // 用 ChatGPT 账号登录后走的接口，用量算在用户自己的 ChatGPT 套餐里。

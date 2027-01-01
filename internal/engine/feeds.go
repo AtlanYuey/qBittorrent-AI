@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/picker"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/source"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/zh"
+	"github.com/AtlanYuey/AY-Anime/internal/config"
+	"github.com/AtlanYuey/AY-Anime/internal/picker"
+	"github.com/AtlanYuey/AY-Anime/internal/source"
+	"github.com/AtlanYuey/AY-Anime/internal/zh"
 )
 
 const quietFor = 3 * time.Hour // 资源站连续这么久读不到，才提醒用户

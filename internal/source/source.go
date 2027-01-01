@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/release"
+	"github.com/AtlanYuey/AY-Anime/internal/release"
 )
 
 // Item 是一条发布。

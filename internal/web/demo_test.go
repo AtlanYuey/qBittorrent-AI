@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/chatgpt/fakegpt"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/engine"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/source"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/tg"
+	"github.com/AtlanYuey/AY-Anime/internal/chatgpt/fakegpt"
+	"github.com/AtlanYuey/AY-Anime/internal/config"
+	"github.com/AtlanYuey/AY-Anime/internal/engine"
+	"github.com/AtlanYuey/AY-Anime/internal/source"
+	"github.com/AtlanYuey/AY-Anime/internal/tg"
 )
 
 type demoTG map[string]string
@@ -84,7 +84,7 @@ func TestDemo(t *testing.T) {
 	e.Latest = func(ctx context.Context, l []source.Site) []source.Item { e.Hub.Latest(ctx, l); return nil }
 	e.Fetch = func(context.Context, source.Query, []source.Site) ([]source.Item, map[string]error) { return nil, nil }
 	s := New(dir, cfg, e, tg.New(dir))
-	s.Version = "2.5.2"
+	s.Version = "0.0.1"
 	auto := true
 	s.Autostart = func(v *bool) (bool, bool) {
 		if v != nil {

@@ -15,12 +15,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AtlanYuey/qBittorrent-AI/internal/config"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/desktop"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/engine"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/netx"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/tg"
-	"github.com/AtlanYuey/qBittorrent-AI/internal/web"
+	"github.com/AtlanYuey/AY-Anime/internal/config"
+	"github.com/AtlanYuey/AY-Anime/internal/desktop"
+	"github.com/AtlanYuey/AY-Anime/internal/engine"
+	"github.com/AtlanYuey/AY-Anime/internal/netx"
+	"github.com/AtlanYuey/AY-Anime/internal/tg"
+	"github.com/AtlanYuey/AY-Anime/internal/web"
 )
 
 // version 在打包时写入。

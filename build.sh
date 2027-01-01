@@ -25,6 +25,7 @@ font() { # 压缩包名 文件名 校验值
 font AtlanYuey-Sans-SC-1.0.zip AtlanYueySansSC-Regular.ttf 585f275ff52cf9f1ba7c937546f50a84cadbac848dc7ad4682ecf5f6a037f9c1
 font AtlanYuey-Sans-SC-1.0.zip AtlanYueySansSC-SemiBold.ttf dc6d3fac282149cf4b62de77e70aaaed9a91a8fab762ad442656821f8305af9a
 font AtlanYuey-Sans-R-SC-1.0.zip AtlanYueySansRSC-SemiBold.ttf ee78c38b941040d9db26f67637010425a3b55f5866f7a0635fdef53564f9bc4f
+go run ./tools/licenses > $B/licenses.txt
 OUT="AY-Anime-Setup-$VERSION"
 makensis -V2 "-DVERSION=$VERSION" "-DBIN=$PWD/$B" "-DICON=$PWD/internal/desktop/icon.ico" "-DOUT=$PWD/dist/$OUT.exe" installer/ay-anime.nsi
 (cd dist && rm -f "$OUT.zip" && zip -q -j "$OUT.zip" "$OUT.exe")
