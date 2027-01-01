@@ -29,9 +29,20 @@ var version = "dev"
 func main() {
 	tray := flag.Bool("tray", false, "启动后不打开界面")
 	watch := flag.Bool("watch", false, "由开机启动任务启动：已经在运行，或者用户自己退出过，就什么也不做")
+	auto := flag.String("autostart", "", "on 打开、off 关掉开机自启，然后退出。退出码 0 表示已打开并会自动恢复，3 表示只打开了开机自启，4 表示关着")
 	data := flag.String("data", "", "数据文件夹")
 	port := flag.Int("port", 0, "临时使用的端口")
 	flag.Parse()
+	if *auto != "" {
+		on := *auto == "on"
+		switch on, guard := desktop.Autostart(&on); {
+		case guard:
+			os.Exit(0)
+		case on:
+			os.Exit(3)
+		}
+		os.Exit(4)
+	}
 	if *watch && desktop.QuitByUser() {
 		return
 	}

@@ -22,7 +22,8 @@ import (
 
 // 开机自启用“任务计划程序”里的一个任务：一登录就启动，不像 Run 键那样要排队；
 // 之后每 5 分钟看一眼，后台程序意外停掉时再把它启动起来（还在运行时什么也不做）。
-// 建不了任务时（例如被单位的策略禁止）退回 Run 键，只是没有自动恢复。
+// 有的账号不准建“登录时”的任务，这时任务只管每 5 分钟看一眼，登录时启动交给 Run 键。
+// 连任务都建不了时（例如被单位的策略禁止）只用 Run 键，没有自动恢复。
 
 const (
 	taskName = "AY-Anime"
@@ -43,7 +44,7 @@ const taskXML = `<?xml version="1.0" encoding="UTF-16"?>
     <Description>登录 Windows 后在后台启动 AY-Anime，意外停掉时重新启动。可以在 AY-Anime 的设置里关掉。</Description>
   </RegistrationInfo>
   <Triggers>
-    <LogonTrigger><Enabled>true</Enabled><UserId>%[2]s</UserId></LogonTrigger>
+    %[5]s
     <TimeTrigger>
       <Repetition><Interval>PT5M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>
       <StartBoundary>2026-01-01T00:00:00</StartBoundary>
@@ -74,6 +75,8 @@ const taskXML = `<?xml version="1.0" encoding="UTF-16"?>
   </Actions>
 </Task>`
 
+const logonXML = `<LogonTrigger><Enabled>true</Enabled><UserId>%s</UserId></LogonTrigger>`
+
 func escape(s string) string {
 	var b bytes.Buffer
 	_ = xml.EscapeText(&b, []byte(s))
@@ -91,9 +94,10 @@ func schtasks(args ...string) ([]byte, error) {
 }
 
 type task struct {
-	Rev     string `xml:"RegistrationInfo>Version"`
-	Enabled string `xml:"Settings>Enabled"`
-	Command string `xml:"Actions>Exec>Command"`
+	Rev     string    `xml:"RegistrationInfo>Version"`
+	Logon   *struct{} `xml:"Triggers>LogonTrigger"`
+	Enabled string    `xml:"Settings>Enabled"`
+	Command string    `xml:"Actions>Exec>Command"`
 }
 
 func (t *task) on() bool { return t != nil && !strings.EqualFold(t.Enabled, "false") }
@@ -118,7 +122,7 @@ func readTask() *task {
 	return &t
 }
 
-func writeTask() error {
+func writeTask(logon bool) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -127,7 +131,11 @@ func writeTask() error {
 	if err != nil {
 		return err
 	}
-	s := fmt.Sprintf(taskXML, taskRev, escape(u.Uid), escape(exe), escape(filepath.Dir(exe)))
+	at := ""
+	if logon {
+		at = fmt.Sprintf(logonXML, escape(u.Uid))
+	}
+	s := fmt.Sprintf(taskXML, taskRev, escape(u.Uid), escape(exe), escape(filepath.Dir(exe)), at)
 	b := binary.LittleEndian.AppendUint16(nil, 0xfeff)
 	for _, c := range utf16.Encode([]rune(s)) {
 		b = binary.LittleEndian.AppendUint16(b, c)
@@ -189,8 +197,11 @@ func setRun(v string) error {
 func Autostart(set *bool) (on, guard bool) {
 	if set != nil {
 		if *set {
-			if err := writeTask(); err != nil {
-				log.Printf("建不了开机启动任务，改用普通的开机启动：%v", err)
+			if err := writeTask(true); err != nil {
+				log.Printf("建不了登录时启动的任务，改用普通的开机启动：%v", err)
+				if err := writeTask(false); err != nil {
+					log.Printf("也建不了定时检查的任务，意外停掉后不会自动重新启动：%v", err)
+				}
 				if exe, err := os.Executable(); err == nil {
 					if err := setRun(`"` + exe + `" --tray`); err != nil {
 						log.Printf("设置开机自启失败：%v", err)
@@ -218,8 +229,9 @@ func Autostart(set *bool) (on, guard bool) {
 func TakeOverAutostart() {
 	t := readTask()
 	exe, _ := os.Executable()
+	run := runOn(runName) || runOn(oldRun)
 	// 路径含中文时读出来的可能是乱码，这时多登记一次也没有坏处。
-	if runOn(runName) || runOn(oldRun) || t.on() && (t.Rev != taskRev || !strings.EqualFold(t.Command, exe)) {
+	if run && (!t.on() || t.Logon != nil || runOn(oldRun)) || t.on() && (t.Rev != taskRev || !strings.EqualFold(t.Command, exe)) {
 		on := true
 		Autostart(&on)
 	}
