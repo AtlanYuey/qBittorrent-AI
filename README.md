@@ -121,6 +121,8 @@ Claude 和 Gemini 的会员账号不能这样用：[Anthropic](https://code.clau
 - `ui`：界面（Rust），以及连接端的右下角图标 `ui/src/tray.rs`。`ui/src/win` 是 Windows 上的窗口和绘制，其余部分在 Linux 上也能编译，用来跑界面脚本和截图。
 - `installer`：安装包，以及在真实 Windows 上检查升级、界面、互联和卸载的脚本。
 
+推送后由 GitHub Actions 打包，并在真实的 Windows 上检查。在网页上发布 `v版本号` 后，会自动把这次提交检查通过的安装包附到发布页。
+
 测试用 `go test ./...` 和 `cd ui && cargo test`。设置 `LIVE=1` 会访问真实资源站；设置 `QB_A`、`QB_B`、`QB_PORT_B` 会用两个真实的 qBittorrent 跑端到端测试。
 
 ## 说明

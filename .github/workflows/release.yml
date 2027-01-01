@@ -1,0 +1,46 @@
+# 在网页上点“Publish release”以后，把这次提交检查通过的安装包附到发布页。
+# 不重新打包：附上的就是 windows.yml 里测过的那一份。
+name: 发布时附上安装包
+on:
+  release:
+    types: [published]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - name: 附上安装包
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          stop() { echo "::error::$1"; exit 1; }
+          [[ $TAG =~ ^v?([0-9]+\.[0-9]+\.[0-9]+)$ ]] || stop "标签要写成 v0.0.1 这样，现在是 $TAG"
+          name="AY-Anime-Setup-${BASH_REMATCH[1]}"
+          if gh api "repos/$REPO/releases/tags/$TAG" --jq '.assets[].name' | grep -qxF "$name.zip"; then
+            echo "发布页上已经有 $name.zip"; exit 0
+          fi
+          # 刚推送就发布时检查可能还没跑完，最多等 40 分钟。
+          for i in {1..80}; do
+            runs=$(gh api "repos/$REPO/actions/workflows/windows.yml/runs?head_sha=$SHA&per_page=100" --jq '.workflow_runs[] | [.id, .status, .conclusion // "-"] | join(" ")') || { sleep 30; continue; }
+            run=$(awk '$3 == "success" { print $1; exit }' <<< "$runs")
+            [ -n "$run" ] && break
+            [ -n "$runs" ] || [ "$i" -lt 10 ] || stop "这次提交没有跑过检查"
+            [ -z "$runs" ] || grep -qv ' completed ' <<< "$runs" || stop "这次提交没有通过检查，不附安装包"
+            sleep 30
+          done
+          [ -n "$run" ] || stop "等了 40 分钟，检查还没跑完"
+          id=$(gh api "repos/$REPO/actions/runs/$run/artifacts" --jq '.artifacts[] | select(.name == "AY-Anime-Setup" and (.expired | not)) | .id')
+          [ -n "$id" ] || stop "安装包已经过期，到 Actions 里把这次检查重跑一遍，再重跑这里"
+          cd "$(mktemp -d)"
+          gh api "repos/$REPO/actions/artifacts/$id/zip" > got.zip
+          unzip -q got.zip
+          [ -f "$name.exe" ] || stop "发布的版本是 $TAG，安装包却是 $(ls ./*.exe)"
+          zip -q "$name.zip" "$name.exe"
+          sha256sum "$name.exe" "$name.zip"
+          gh release upload "$TAG" "$name.zip" --repo "$REPO"
