@@ -37,7 +37,7 @@ if (-not $n.Contains($old)) { throw '没找到那一行' }
 $f = "System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x1000, p 0, p 0)'"
 $new = switch ($How) { 'as-is' { $old } 'flush' { $f } 'flush-late' { "Sleep 1500`r`n  $f" } 'flush-twice' { "$f`r`n  Sleep 1500`r`n  $f" } }
 [IO.File]::WriteAllText("$PWD\installer\t.nsi", $n.Replace($old, $new), (New-Object Text.UTF8Encoding $true))
-& "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 /DVERSION=2.5.1 "/DBIN=$PWD\bin" "/DICON=$PWD\internal\desktop\icon.ico" "/DOUT=$PWD\t.exe" installer\t.nsi
+& "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 /DVERSION=2.5.1 '/DS=\' "/DBIN=$PWD\bin" "/DICON=$PWD\internal\desktop\icon.ico" "/DOUT=$PWD\t.exe" installer\t.nsi
 if ($LASTEXITCODE) { throw 'makensis 出错' }
 Start-Process "$PWD\t.exe" -ArgumentList '/S' -Wait
 Look '刚装完'
