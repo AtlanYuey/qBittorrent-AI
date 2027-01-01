@@ -93,7 +93,7 @@ function setupList(must) {
     !must && [S.setup.ai, "接入 AI", "能看图认番、听懂随意的说法、整理字幕来源", "ai"],
     !must && [S.tg.state === "ready", "登录 Telegram", "没有中文字幕的来源，从字幕频道自动下载", "tg"],
     !must && [s.password, "设置访问密码", "设好后，家里其他电脑和手机就能打开这个页面", "lan"],
-  ].filter(Boolean);
+  ].filter(x => x && !(must && x[0]));
   if (items.every(x => x[0])) return null;
   return h("section.panel.pad.todo", {}, h("h2", {}, "先完成这几项设置"),
     h("ol", {}, items.map(([ok, t, d, to]) => h("li", { class: ok && "ok" }, h("span.tick", {}, ok ? "✓" : ""),
@@ -194,7 +194,7 @@ function dayRow(r) {
 }
 function days() {
   const l = S.days || [];
-  page("", setupList(true), h("div.narrow", {}, l.length ? l.map(d => h("section.panel.block", {}, h("header", {}, h("h2", {}, d.title), d.ago < 2 && h("span.small.good", {}, d.ago ? "昨天" : "今天")), d.rows.map(dayRow)))
+  page("", h("div.narrow", {}, setupList(true), l.length ? l.map(d => h("section.panel.block", {}, h("header", {}, h("h2", {}, d.title), d.ago < 2 && h("span.small.good", {}, d.ago ? "昨天" : "今天")), d.rows.map(dayRow)))
     : h("section.panel", {}, h("div.empty", {}, "还没有更新。每部番最近一次更新的日期和时间会列在这里。", !S.shows.length && h("p", {}, h("a.btn.main", { href: "#/chat" }, "添加番剧")))), h("p.small.soft.daynote", {}, S.dayNote, "　", h("a", { href: "#/set/days" }, "调整"))));
 }
 

@@ -42,9 +42,11 @@ jobs:
       - name: 准备测试用的旧版安装包和假 AI
         run: |
           git worktree add old 627d903
+          git worktree add old2 e58241c
+          # AY-Fonts 1.0 后来重新发布过（只改了版权说明），旧脚本里的校验值跟着换。
+          sed -i -e s/b7c50bd46fd469b098a343026d72beaee95203e0624549e8c4234afcde448686/585f275ff52cf9f1ba7c937546f50a84cadbac848dc7ad4682ecf5f6a037f9c1/ -e s/5184c9d69f137a177c02936793e622021d6237e4922f41789a6cf52a0b19a624/dc6d3fac282149cf4b62de77e70aaaed9a91a8fab762ad442656821f8305af9a/ -e s/d059e79fbb6ad5b2aac3f3c87d7a050a9f9f9690818393fa3173c18050cf53b0/ee78c38b941040d9db26f67637010425a3b55f5866f7a0635fdef53564f9bc4f/ old/build.sh old2/build.sh
           (cd old && mkdir -p dist && ./build.sh 1.0.0)
           mkdir -p tools-out && mv old/dist/ZhuiFan-Setup-1.0.0.exe tools-out/
-          git worktree add old2 e58241c
           mkdir -p old2/dist && cp dist/AtlanYuey-*.zip old2/dist/ && ln -s "$PWD/ui/target" old2/ui/target
           (cd old2 && ./build.sh) && cp old2/dist/AY-Anime-Setup-2.0.0.exe tools-out/
           GOOS=windows CGO_ENABLED=0 go build -o tools-out/fakeai.exe ./tools/fakeai

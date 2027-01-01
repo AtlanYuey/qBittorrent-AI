@@ -22,9 +22,9 @@ font() { # 压缩包名 文件名 校验值
   unzip -oqj "dist/$1" "*/static/$2" '*/OFL.txt' -d $B/fonts
   echo "$3  $B/fonts/$2" | sha256sum -c --status || { echo "$2 校验不通过"; exit 1; }
 }
-font AtlanYuey-Sans-SC-1.0.zip AtlanYueySansSC-Regular.ttf b7c50bd46fd469b098a343026d72beaee95203e0624549e8c4234afcde448686
-font AtlanYuey-Sans-SC-1.0.zip AtlanYueySansSC-SemiBold.ttf 5184c9d69f137a177c02936793e622021d6237e4922f41789a6cf52a0b19a624
-font AtlanYuey-Sans-R-SC-1.0.zip AtlanYueySansRSC-SemiBold.ttf d059e79fbb6ad5b2aac3f3c87d7a050a9f9f9690818393fa3173c18050cf53b0
+font AtlanYuey-Sans-SC-1.0.zip AtlanYueySansSC-Regular.ttf 585f275ff52cf9f1ba7c937546f50a84cadbac848dc7ad4682ecf5f6a037f9c1
+font AtlanYuey-Sans-SC-1.0.zip AtlanYueySansSC-SemiBold.ttf dc6d3fac282149cf4b62de77e70aaaed9a91a8fab762ad442656821f8305af9a
+font AtlanYuey-Sans-R-SC-1.0.zip AtlanYueySansRSC-SemiBold.ttf ee78c38b941040d9db26f67637010425a3b55f5866f7a0635fdef53564f9bc4f
 OUT="AY-Anime-Setup-$VERSION"
 makensis -V2 "-DVERSION=$VERSION" "-DBIN=$PWD/$B" "-DICON=$PWD/internal/desktop/icon.ico" "-DOUT=$PWD/dist/$OUT.exe" installer/ay-anime.nsi
 (cd dist && rm -f "$OUT.zip" && zip -q -j "$OUT.zip" "$OUT.exe")
