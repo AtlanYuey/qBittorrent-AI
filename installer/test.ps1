@@ -184,19 +184,19 @@ Check '关窗后界面退出、后台继续' (-not (Get-Process AY-Anime -ErrorA
 Write-Host '==== 后台程序意外停掉 ===='
 # 平时 5 分钟看一次，这里改成 1 分钟，免得等太久。
 Register-ScheduledTask -TaskName AY-Anime -Xml ((Export-ScheduledTask -TaskName AY-Anime) -replace 'PT5M', 'PT1M') -Force | Out-Null
-Stop-Process -Name ay-core -Force
+$old = Get-Process ay-core; Stop-Process $old -Force; $null = $old.WaitForExit(5000)
 $sw = [Diagnostics.Stopwatch]::StartNew()
-$q = Until 75 { Get-Process ay-core -ErrorAction SilentlyContinue }
+$q = Until 75 { Get-Process ay-core -ErrorAction SilentlyContinue | Where-Object Id -ne $old.Id }
 Check '后台意外停掉后自己恢复' ($q) "$([math]::Round($sw.Elapsed.TotalSeconds)) 秒"
-if ($q) { Check '恢复后优先级正常' ($q.PriorityClass -eq 'Normal') "$($q.PriorityClass)"; $null = Until 20 { Api state } }
+if ($q) { Start-Sleep 1; $q.Refresh(); Check '恢复后优先级正常' ($q.PriorityClass -eq 'Normal') "$($q.PriorityClass)"; $null = Until 20 { Api state } }
 else { Get-ScheduledTaskInfo AY-Anime | Out-String | Write-Host; Start-Process "$dir\ay-core.exe" -ArgumentList '--tray'; $null = Until 20 { Api state } }
 # 在设置里关掉再打开开机自启，正在运行的后台不受影响。
-$id = (Get-Process ay-core).Id
+$id = (Get-Process ay-core -ErrorAction SilentlyContinue).Id
 Api config @{ config = @{}; autostart = $false } | Out-Null; Start-Sleep 2
 $off = -not (Task) -and (Api config).autostart -eq $false
 Api config @{ config = @{}; autostart = $true } | Out-Null; Start-Sleep 1
 $cf = Api config
-Check '开关开机自启不影响正在运行的后台' ($off -and (Task) -and $cf.autostart -and $cf.guard -and (Get-Process ay-core).Id -eq $id) "$off $($cf.autostart) $($cf.guard)"
+Check '开关开机自启不影响正在运行的后台' ($off -and (Task) -and $cf.autostart -and $cf.guard -and $id -and (Get-Process ay-core -ErrorAction SilentlyContinue).Id -eq $id) "$off $($cf.autostart) $($cf.guard)"
 # 用户自己在托盘里退出的，不再拉起来；手动打开后恢复正常。
 [Win]::PostMessageW([Win]::FindWindowW('SystrayClass', [NullString]::Value), 0x111, [IntPtr]5, [IntPtr]::Zero) | Out-Null
 $gone = Until 15 { -not (Get-Process ay-core -ErrorAction SilentlyContinue) }
