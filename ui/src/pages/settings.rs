@@ -247,6 +247,12 @@ fn here(a: &mut App) -> Vec<El> {
         a.tray();
     })];
     if stay {
+        let on = !a.prefs.mute;
+        let s = switch(a, "news", on);
+        l.push(line(&t, "有新集时弹通知", "字幕也配好、可以看了才提醒；不出声，几部一起更新时并成一条", s).over(t.hover.fade(0.5)).on(move |a| {
+            a.prefs.mute = on;
+            a.prefs.save();
+        }));
         let s = switch(a, "login", login);
         l.push(line(&t, "登录 Windows 时就出现在右下角", "不会弹出窗口", s).over(t.hover.fade(0.5)).on(move |a| a.login = Some(os::tray_login(Some(!login)))));
     }

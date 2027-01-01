@@ -6,6 +6,7 @@ mod app;
 mod date;
 mod edit;
 mod el;
+mod find;
 mod gfx;
 mod http;
 mod icons;
@@ -19,6 +20,9 @@ mod script;
 mod signin;
 #[cfg(not(windows))]
 mod soft;
+#[cfg(windows)]
+#[path = "win/store.rs"]
+mod store;
 mod theme;
 mod widgets;
 #[cfg(windows)]

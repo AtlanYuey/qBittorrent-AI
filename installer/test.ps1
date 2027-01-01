@@ -40,6 +40,20 @@ function Screen-Shot($name) {
   [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
   $bmp.Save("$out\$name.png"); Log-Image $bmp $name
 }
+# 测试机默认开着“请勿打扰”，通知只进通知中心；到系统设置里关掉它，才能截到弹出来的样子。关不掉也不影响检查。
+function Allow-Toast {
+  try {
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    Start-Process 'ms-settings:notifications'; Start-Sleep 6
+    $c = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::IsTogglePatternAvailableProperty), $true
+    foreach ($e in [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Descendants', $c)) {
+      $t = $e.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+      Write-Host "开关：$($e.Current.Name) [$($e.Current.AutomationId)] $($t.Current.ToggleState)"
+      if ($e.Current.Name -match 'disturb' -and $t.Current.ToggleState -eq 'On') { $t.Toggle(); Write-Host '已关掉请勿打扰' }
+    }
+  } catch { Write-Host "关不掉请勿打扰：$_" }
+  Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force
+}
 $dir = "$env:ProgramFiles\AY-Anime"; $exe = "$dir\AY-Anime.exe"; $data = "$env:APPDATA\AY-Anime"
 # 按脚本操作界面。
 function Run-UI($name, $lines, $more = @()) {
@@ -145,11 +159,30 @@ Start-Sleep 16
 $q = Tray; $c0 = $q.TotalProcessorTime; Start-Sleep 4; $q.Refresh()
 $own = (Get-Counter "\Process(ay-tray)\Working Set - Private").CounterSamples[0].CookedValue
 Check '右下角的小程序占用很小' ($q.PrivateMemorySize64 -lt 4MB -and ($q.TotalProcessorTime - $c0).TotalMilliseconds -lt 20) "专用内存 $([math]::Round($q.PrivateMemorySize64/1MB,2)) MB，任务管理器显示 $([math]::Round($own/1MB,2)) MB，线程 $($q.Threads.Count)，4 秒内用了 CPU $(($q.TotalProcessorTime-$c0).TotalMilliseconds) 毫秒"
+# 主端停了一会儿，回来时有一集可以看了：图标自己连回去，并弹通知。
+$seen = "$out\client\news.txt"
+Check '图标连上了主端' ((Get-Content $seen -ErrorAction SilentlyContinue) -match ' 0$') (Get-Content $seen -ErrorAction SilentlyContinue)
+Allow-Toast
+$id = (Api state).shows[0].id
+$old = Get-Process ay-core; Stop-Process $old -Force; $null = $old.WaitForExit(5000)
+$s = [IO.File]::ReadAllText("$data\state.json")
+[IO.File]::WriteAllText("$data\state.json", $s.Replace('"news":null', "`"news`":[{`"id`":1,`"time`":`"2027-01-01T12:00:00Z`",`"show`":`"$id`",`"n`":12}]"))
+Start-Process "$dir\ay-core.exe" -ArgumentList '--tray'; $null = Until 20 { Api state }
+$sw = [Diagnostics.Stopwatch]::StartNew()
+$ok = Until 60 { (Get-Content $seen) -match ' 1$' }; Start-Sleep -Milliseconds 1200; Screen-Shot 'toast'
+Check '有新集时弹通知' ($ok) "$([math]::Round($sw.Elapsed.TotalSeconds)) 秒后，$(Get-Content $seen)"
+Start-Sleep 14
+$q = Tray; $c0 = $q.TotalProcessorTime; Start-Sleep 4; $q.Refresh()
+Check '弹过通知后占用仍然很小' ($q.PrivateMemorySize64 -lt 4MB -and ($q.TotalProcessorTime - $c0).TotalMilliseconds -lt 20) "专用内存 $([math]::Round($q.PrivateMemorySize64/1MB,2)) MB，开到现在一共用了 CPU $([math]::Round($q.TotalProcessorTime.TotalMilliseconds)) 毫秒"
 $sw = [Diagnostics.Stopwatch]::StartNew()
 [Win]::PostMessageW([Win]::FindWindowW('AYAnimeTray', [NullString]::Value), 0x8001, [IntPtr]::Zero, [IntPtr]0x400) | Out-Null
 $p = Until 15 { Get-Process AY-Anime -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } }
 Check '点图标能再打开' ($p) "$($sw.ElapsedMilliseconds) 毫秒"
 if ($p) { Start-Sleep 2; $p.CloseMainWindow() | Out-Null; Start-Sleep 2 }
+# 界面开着、停在别的页面时点通知，会转到“最近更新”。
+$job = Start-ThreadJob { Start-Sleep 9; [Win]::PostMessageW([Win]::FindWindowW('AYAnimeTray', [NullString]::Value), 0x8001, [IntPtr]::Zero, [IntPtr]0x405) }
+Run-UI 'jump' @('click 设置', 'wait 关掉窗口后留在右下角', 'scroll 900', 'sleep 500', 'shot x3', 'wait 还没有更新 30')
+Remove-Job $job -Force
 Run-UI 'stay' @('click 设置', 'wait 关掉窗口后留在右下角', 'scroll 900', 'sleep 500', 'click 关掉窗口后留在右下角', 'sleep 800')
 Check '可以改成关窗就退出' (-not (Tray) -and -not (RunKey).'AY-Anime') "$(@(Tray).Count) $((RunKey).'AY-Anime')"
 Remove-Item Env:AY_DATA

@@ -1,4 +1,4 @@
-﻿; AY-Anime 安装程序。由 build.sh 调用：makensis -DVERSION=2.4.0 -DBIN=文件夹 -DOUT=...
+﻿; AY-Anime 安装程序。由 build.sh 调用：makensis -DVERSION=2.5.0 -DBIN=文件夹 -DOUT=...
 ; 装过 1.x（追番助手）的电脑会直接转换过来，不用先卸载。
 Unicode true
 SetCompressor /SOLID lzma
@@ -209,6 +209,8 @@ Section "允许同一局域网里的设备互联" SecFire
   nsExec::Exec 'netsh advfirewall firewall add rule name="AY-Anime" dir=in action=allow program="$INSTDIR\ay-core.exe" protocol=UDP remoteip=localsubnet profile=any enable=yes'
   Pop $0
   nsExec::Exec 'netsh advfirewall firewall add rule name="AY-Anime" dir=in action=allow program="$INSTDIR\AY-Anime.exe" protocol=UDP remoteip=localsubnet profile=any enable=yes'
+  Pop $0
+  nsExec::Exec 'netsh advfirewall firewall add rule name="AY-Anime" dir=in action=allow program="$INSTDIR\ay-tray.exe" protocol=UDP remoteip=localsubnet profile=any enable=yes'
   Pop $0
 SectionEnd
 

@@ -248,6 +248,14 @@ func (s *Server) Handler() http.Handler {
 		c := s.cfg.Get()
 		return map[string]any{"app": "ay-anime", "id": s.dev.Host, "name": hostname(), "in": s.allow(r) == nil, "hasPassword": c.PasswordHash != "", "local": loopback(r), "version": s.Version}, nil
 	})
+	// 连接端右下角的图标挂着这个请求等新集，见 ui/src/news.rs。
+	api("GET /api/news", false, func(w http.ResponseWriter, r *http.Request) (any, error) {
+		after, err := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+		if err != nil {
+			after = -1
+		}
+		return s.eng.WaitNews(r.Context(), after, 4*time.Minute), nil
+	})
 	api("POST /api/pair", true, func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct{ Code, Name string }
 		if err := read(r, &in); err != nil {

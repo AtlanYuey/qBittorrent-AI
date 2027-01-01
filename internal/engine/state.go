@@ -166,6 +166,7 @@ type Event struct {
 type State struct {
 	Shows   map[string]*Show `json:"shows"`
 	Events  []Event          `json:"events"`
+	News    []News           `json:"news"`
 	Rippers []string         `json:"rippers"` // 自动发现过的搬运组，用户删掉以后不再加回来
 }
 

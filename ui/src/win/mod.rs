@@ -1,9 +1,9 @@
 //! Windows 窗口：没有系统标题栏，整个窗口都由程序自己画；贴靠、缩放、系统菜单照常可用。
 pub mod paint;
 
-use crate::app::{App, Key, Mods, NAME};
+use crate::app::{App, Key, Mods, NAME, Page};
 use crate::el::*;
-use crate::os::{self, HWND_MAIN, WM_WAKE};
+use crate::os::{self, HWND_MAIN, WM_NEWS, WM_WAKE};
 use crate::script::{Out, Script};
 use paint::Paint;
 use std::cell::RefCell;
@@ -432,6 +432,7 @@ impl Win {
                 return Some(0);
             }
             WM_WAKE => {}
+            WM_NEWS if !self.app.guide => self.app.go(Page::Days),
             WM_ACTIVATE => {
                 self.app.ui.active = w.0 & 0xffff != 0;
                 self.ask();

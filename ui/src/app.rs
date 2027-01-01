@@ -4,6 +4,7 @@ use crate::gfx::*;
 use crate::http;
 use crate::icons::Icon;
 use crate::json::*;
+use crate::find::Found;
 use crate::link::*;
 use crate::os;
 use crate::pages;

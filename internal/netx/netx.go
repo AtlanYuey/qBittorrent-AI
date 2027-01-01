@@ -20,7 +20,7 @@ import (
 	"golang.org/x/net/proxy"
 )
 
-const UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AY-Anime/2.4"
+const UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AY-Anime/2.5"
 
 var (
 	current  atomic.Pointer[url.URL]

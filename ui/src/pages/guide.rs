@@ -1,7 +1,8 @@
 //! 首次启动的引导：先问这台电脑做什么，再一步步设好。
 use super::*;
 use crate::app::NAME;
-use crate::link::{Found, core_alive, discover, stop_core};
+use crate::find::{Found, PORT, discover};
+use crate::link::{core_alive, stop_core};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -186,7 +187,7 @@ fn search(a: &mut App) {
     }
     let tx = a.tx.clone();
     std::thread::spawn(move || {
-        let l = discover(Duration::from_millis(2500));
+        let l = discover(&os::computer(), Duration::from_millis(2500));
         let _ = tx.send(Box::new(move |a: &mut App| {
             a.busy.remove("find");
             // 找不到时保留上次的结果，避免列表闪烁。
@@ -250,7 +251,7 @@ fn by_addr(a: &mut App) {
     if s.is_empty() {
         return;
     }
-    let s = if s.contains(':') { s } else { format!("{s}:{}", crate::link::PORT) };
+    let s = if s.contains(':') { s } else { format!("{s}:{}", PORT) };
     *a.net.conn.lock().unwrap() = crate::link::Conn { addr: s.clone(), token: String::new() };
     a.call("hello", "/api/session", None, move |a, r| match r {
         Ok(v) if v.s("app") == "ay-anime" => pick(a, Found { id: v.s("id").into(), name: v.s("name").into(), addr: s, version: v.s("version").into() }),

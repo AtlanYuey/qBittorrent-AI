@@ -77,9 +77,9 @@ func (e *Engine) subtitle(ctx context.Context, id string, n float64, first bool)
 		e.editEp(id, n, func(x *Ep) { x.Sub = s })
 		if note != "" {
 			e.Log("good", sh.Name, "第 %s 集%s", EpLabel(n), note)
-			if !again && e.now().Sub(x.Published) < 72*time.Hour { // 补旧集时不逐集打扰
-				e.notify(sh.Name, " 第 "+EpLabel(n)+" 集可以看了"+note)
-			}
+		}
+		if !again && s.State != SubFailed && e.now().Sub(x.Published) < 72*time.Hour { // 补旧集时不逐集打扰
+			e.tell(sh, n, note)
 		}
 	}
 	if !c.Subtitle.Enabled {

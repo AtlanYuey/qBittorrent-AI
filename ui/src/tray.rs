@@ -1,8 +1,29 @@
-//! 连接端关掉窗口后留在右下角的图标。单独一个小程序，只有图标和菜单，不画界面、不联网，占用很小。
+//! 连接端关掉窗口后留在右下角的图标，有新集时弹通知。单独一个小程序，不画界面，占用很小。
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[allow(dead_code)]
+mod find;
+#[allow(dead_code)]
+mod http;
+#[allow(dead_code)]
+mod json;
+mod news;
+#[allow(dead_code)]
+#[cfg_attr(windows, path = "win/store.rs")]
+#[cfg_attr(not(windows), path = "os_stub.rs")]
+mod store;
+
+/// 在 Linux 上把通知打印出来，检查用。
 #[cfg(not(windows))]
-fn main() {}
+fn main() {
+    news::watch(
+        |a, b| {
+            println!("{a} | {}", b.replace('\n', " / "));
+            true
+        },
+        || {},
+    )
+}
 
 #[cfg(windows)]
 fn main() {
@@ -41,6 +62,8 @@ mod win {
             // 要收“任务栏重建”的广播，所以是普通的隐藏窗口。
             let h = CreateWindowExW(WS_EX_TOOLWINDOW, class, w!("AY-Anime"), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst), None)?;
             add(h);
+            let to = h.0 as isize;
+            let _ = std::thread::Builder::new().stack_size(256 << 10).spawn(move || crate::news::watch(|a, b| say(HWND(to as _), a, b), || trim()));
             let mut m = MSG::default();
             while GetMessageW(&mut m, None, 0, 0).as_bool() {
                 DispatchMessageW(&m);
@@ -76,6 +99,19 @@ mod win {
             }
         }
     }
+    /// 弹一条通知。图标还没放好时返回 false。
+    unsafe fn say(h: HWND, title: &str, text: &str) -> bool {
+        unsafe {
+            let inst: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
+            let mut d = data(h);
+            d.uFlags = NIF_INFO;
+            d.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON | NIIF_NOSOUND | NIIF_RESPECT_QUIET_TIME;
+            d.hBalloonIcon = LoadImageW(Some(inst), PCWSTR(1 as _), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_SHARED).map(|i| HICON(i.0)).unwrap_or_default();
+            put(&mut d.szInfoTitle, title);
+            put(&mut d.szInfo, text);
+            Shell_NotifyIconW(NIM_MODIFY, &d).as_bool()
+        }
+    }
     /// 启动时用过的内存不会再用到，还给系统。
     unsafe fn trim() {
         unsafe {
@@ -85,9 +121,13 @@ mod win {
     unsafe fn window() -> Option<HWND> {
         unsafe { FindWindowW(w!("AYAnimeWindow"), None).ok() }
     }
-    unsafe fn open() {
+    /// 打开界面。点通知来的，直接看“最近更新”。
+    unsafe fn open(news: bool) {
         unsafe {
             if let Some(h) = window() {
+                if news {
+                    let _ = PostMessageW(Some(h), WM_APP + 2, WPARAM(0), LPARAM(0));
+                }
                 if IsIconic(h).as_bool() {
                     let _ = ShowWindow(h, SW_RESTORE);
                 }
@@ -112,7 +152,7 @@ mod win {
             let k = TrackPopupMenuEx(m, (TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN).0, x, y, h, None);
             let _ = DestroyMenu(m);
             match k.0 {
-                1 => open(),
+                1 => open(false),
                 2 => {
                     // 先收起图标，窗口关掉时就不会再提醒。
                     let w = window();
@@ -132,18 +172,13 @@ mod win {
         unsafe {
             match m {
                 CLICK => match l.0 as u32 & 0xffff {
-                    // 左键、键盘选中、点了提醒
-                    NIN_SELECT | KEY_SELECT | NIN_BALLOONUSERCLICK => open(),
+                    NIN_SELECT | KEY_SELECT => open(false), // 左键、键盘选中
+                    NIN_BALLOONUSERCLICK => open(true),
                     WM_CONTEXTMENU => menu(h, (w.0 & 0xffff) as i16 as i32, (w.0 >> 16 & 0xffff) as i16 as i32),
                     _ => {}
                 },
                 HINT => {
-                    let mut d = data(h);
-                    d.uFlags = NIF_INFO;
-                    d.dwInfoFlags = NIIF_USER | NIIF_NOSOUND | NIIF_RESPECT_QUIET_TIME;
-                    put(&mut d.szInfoTitle, "AY-Anime 留在了右下角");
-                    put(&mut d.szInfo, "点一下图标就能再打开，右键可以退出。不想留着的话，在“设置 → 通用”里关掉。");
-                    let _ = Shell_NotifyIconW(NIM_MODIFY, &d);
+                    say(h, "AY-Anime 留在了右下角", "有新集时会在这里提醒。点一下图标就能再打开，右键可以退出。不想留着的话，在“设置 → 通用”里关掉。");
                     SetTimer(Some(h), 2, 15000, None);
                 }
                 WM_TIMER => {
@@ -160,5 +195,4 @@ mod win {
             LRESULT(0)
         }
     }
-
 }

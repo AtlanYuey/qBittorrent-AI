@@ -1,17 +1,15 @@
 //! 与主端的连接：找到主端、保持连接、断开后自动恢复。
 use crate::app::{App, Job};
+use crate::find::discover;
 use crate::http;
 use crate::json::*;
 use crate::os;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read};
-use std::net::{Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-
-pub const PORT: u16 = 8686;
 
 /// 界面程序自己的设置，存在 ui.json。
 #[derive(Clone, Default, Debug)]
@@ -26,16 +24,17 @@ pub struct Prefs {
     pub theme: String, // 空为跟随系统，light、dark
     pub quit: bool,    // 连接端关掉窗口就完全退出，不留在右下角
     pub told: bool,    // 已经提醒过它留在右下角
+    pub mute: bool,    // 有新集时不弹通知
 }
 
 impl Prefs {
     pub fn load() -> Prefs {
         let v = std::fs::read(os::data_dir().join("ui.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).unwrap_or(Value::Null);
         let t = |k: &str| v.s(k).to_string();
-        Prefs { role: t("role"), addr: t("addr"), token: os::unprotect(v.s("token")), host: t("host"), name: t("name"), w: v.f("w") as f32, h: v.f("h") as f32, theme: t("theme"), quit: v.b("quit"), told: v.b("told") }
+        Prefs { role: t("role"), addr: t("addr"), token: os::unprotect(v.s("token")), host: t("host"), name: t("name"), w: v.f("w") as f32, h: v.f("h") as f32, theme: t("theme"), quit: v.b("quit"), told: v.b("told"), mute: v.b("mute") }
     }
     pub fn save(&self) {
-        let v = json!({"role": self.role, "addr": self.addr, "token": os::protect(&self.token), "host": self.host, "name": self.name, "w": self.w, "h": self.h, "theme": self.theme, "quit": self.quit, "told": self.told});
+        let v = json!({"role": self.role, "addr": self.addr, "token": os::protect(&self.token), "host": self.host, "name": self.name, "w": self.w, "h": self.h, "theme": self.theme, "quit": self.quit, "told": self.told, "mute": self.mute});
         let _ = std::fs::create_dir_all(os::data_dir());
         let p = os::data_dir().join("ui.json");
         let tmp = p.with_extension("tmp");
@@ -151,7 +150,7 @@ impl Net {
                     }
                     Err(e) => {
                         // 主端可能换了 IP，按编号在局域网里找。
-                        match discover(Duration::from_millis(1500)).into_iter().find(|f| f.id == p.host) {
+                        match discover(&os::computer(), Duration::from_millis(1500)).into_iter().find(|f| f.id == p.host) {
                             Some(f) if f.addr != addr => {
                                 addr = f.addr.clone();
                                 post(Box::new(move |a: &mut App| {
@@ -197,65 +196,4 @@ fn listen(body: http::Body, alive: &dyn Fn() -> bool, post: &dyn Fn(Job)) {
             event.clear();
         }
     }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Found {
-    pub id: String,
-    pub name: String,
-    pub addr: String,
-    pub version: String,
-}
-
-/// 在局域网里询问谁是主端。每块网卡都发一遍，避免只从虚拟网卡出去。
-pub fn discover(wait: Duration) -> Vec<Found> {
-    let mut ips: Vec<Ipv4Addr> = vec![Ipv4Addr::UNSPECIFIED];
-    if let Ok(l) = (os::computer().as_str(), 0).to_socket_addrs() {
-        ips.extend(l.filter_map(|a| if let SocketAddr::V4(a) = a { Some(*a.ip()) } else { None }).filter(|i| !i.is_loopback()));
-    }
-    let mut socks = vec![];
-    for ip in ips {
-        let Ok(s) = UdpSocket::bind((ip, 0)) else { continue };
-        let _ = s.set_broadcast(true);
-        let _ = s.set_nonblocking(true);
-        let mut to = vec![Ipv4Addr::BROADCAST];
-        let o = ip.octets();
-        if ip.is_private() {
-            to.push(Ipv4Addr::new(o[0], o[1], o[2], 255));
-        }
-        if ip.is_unspecified() {
-            to.push(Ipv4Addr::LOCALHOST);
-        }
-        socks.push((s, to));
-    }
-    let mut out: Vec<Found> = vec![];
-    let begin = Instant::now();
-    let mut asked = 0;
-    let mut buf = [0u8; 1024];
-    while begin.elapsed() < wait {
-        if begin.elapsed().as_millis() >= asked * 500 {
-            asked += 1;
-            for (s, to) in &socks {
-                for t in to {
-                    let _ = s.send_to(b"AY-ANIME?1", (*t, PORT));
-                }
-            }
-        }
-        for (s, _) in &socks {
-            while let Ok((n, from)) = s.recv_from(&mut buf) {
-                let Ok(v) = serde_json::from_slice::<Value>(&buf[..n]) else { continue };
-                if v.s("app") != "ay-anime" {
-                    continue;
-                }
-                let f = Found { id: v.s("id").into(), name: v.s("name").into(), addr: format!("{}:{}", from.ip(), v.i("port")), version: v.s("version").into() };
-                match out.iter_mut().find(|x| x.id == f.id) {
-                    Some(x) if x.addr.starts_with("127.") => *x = f,
-                    Some(_) => {}
-                    None => out.push(f),
-                }
-            }
-        }
-        std::thread::sleep(Duration::from_millis(30));
-    }
-    out
 }

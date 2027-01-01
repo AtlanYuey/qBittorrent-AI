@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::{HBITMAP, HPALETTE};
 use windows::Win32::Graphics::Imaging::*;
-use windows::Win32::Security::Cryptography::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::Memory::*;
@@ -17,8 +16,12 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
+pub use super::store::*;
+
 pub static HWND_MAIN: AtomicIsize = AtomicIsize::new(0);
 pub const WM_WAKE: u32 = WM_APP + 1;
+/// 在右下角点了新集的通知，见 tray.rs。
+pub const WM_NEWS: u32 = WM_APP + 2;
 
 pub fn hwnd() -> HWND {
     HWND(HWND_MAIN.load(Ordering::Relaxed) as _)
@@ -46,42 +49,10 @@ pub fn quit() {
     post(WM_CLOSE, 0);
 }
 
-pub fn data_dir() -> PathBuf {
-    if let Some(d) = std::env::var_os("AY_DATA") {
-        return d.into();
-    }
-    PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("AY-Anime")
-}
 pub fn exe_dir() -> PathBuf {
     std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default()
 }
 
-fn crypt(b: &[u8], on: bool) -> Option<Vec<u8>> {
-    unsafe {
-        let i = CRYPT_INTEGER_BLOB { cbData: b.len() as u32, pbData: b.as_ptr() as *mut u8 };
-        let mut o = CRYPT_INTEGER_BLOB::default();
-        let r = if on { CryptProtectData(&i, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut o) } else { CryptUnprotectData(&i, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut o) };
-        r.ok()?;
-        let v = std::slice::from_raw_parts(o.pbData, o.cbData as usize).to_vec();
-        LocalFree(Some(HLOCAL(o.pbData as _)));
-        Some(v)
-    }
-}
-/// 用当前 Windows 账号加密。
-pub fn protect(s: &str) -> String {
-    if s.is_empty() {
-        return String::new();
-    }
-    crypt(s.as_bytes(), true).map(|v| v.iter().map(|b| format!("{b:02x}")).collect()).unwrap_or_default()
-}
-pub fn unprotect(s: &str) -> String {
-    let v: Option<Vec<u8>> = (0..s.len() / 2).map(|i| u8::from_str_radix(s.get(i * 2..i * 2 + 2)?, 16).ok()).collect();
-    v.filter(|v| !v.is_empty()).and_then(|v| crypt(&v, false)).and_then(|v| String::from_utf8(v).ok()).unwrap_or_default()
-}
-
-pub fn computer() -> String {
-    std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Windows 电脑".into())
-}
 pub fn utc_offset() -> i64 {
     unsafe {
         let mut t = TIME_ZONE_INFORMATION::default();
