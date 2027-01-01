@@ -33,7 +33,7 @@ func main() {
 	data := flag.String("data", "", "数据文件夹")
 	port := flag.Int("port", 0, "临时使用的端口")
 	flag.Parse()
-	if *auto != "" {
+	if *auto == "on" || *auto == "off" {
 		on := *auto == "on"
 		switch on, guard := desktop.Autostart(&on); {
 		case guard:

@@ -204,19 +204,24 @@ Start-ScheduledTask AY-Anime; Start-Sleep 5
 Check '自己退出的不会被拉起来' ($gone -and -not (Get-Process ay-core -ErrorAction SilentlyContinue))
 Start-Process "$dir\ay-core.exe" -ArgumentList '--tray'; $null = Until 20 { Api state }
 Check '手动打开后不再记着退出' (-not (Test-Path 'HKCU:\Software\AY-Anime-Quit'))
-# 没有管理员权限的账号也要能建这个任务。
-$pw = "Ay-$([guid]::NewGuid().ToString('N').Substring(0, 16))!"
-$sec = ConvertTo-SecureString $pw -AsPlainText -Force
+# 没有管理员权限的账号也要能打开开机自启：换一个普通账号，直接运行程序。
+$null = Start-Process "$dir\ay-core.exe" -ArgumentList '--autostart', 'off' -Wait
+$sec = ConvertTo-SecureString "Ay-$([guid]::NewGuid().ToString('N').Substring(0, 16))!" -AsPlainText -Force
 $u = New-LocalUser ayplain -Password $sec; Add-LocalGroupMember -SID S-1-5-32-545 -Member $u -ErrorAction SilentlyContinue
-$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-$x = (Export-ScheduledTask -TaskName AY-Anime) -replace [regex]::Escape($me), $u.SID.Value
-Check '任务按账号编号登记' ($x -like "*$($u.SID.Value)*")
-[IO.File]::WriteAllText("$env:PUBLIC\ay-plain.xml", $x, [Text.Encoding]::Unicode)
-$q = Start-Process schtasks.exe -ArgumentList '/create', '/f', '/tn', 'AY-Anime-plain', '/xml', "$env:PUBLIC\ay-plain.xml" -Credential (New-Object PSCredential 'ayplain', $sec) -WorkingDirectory $env:PUBLIC -WindowStyle Hidden -PassThru
-$null = $q.Handle; $null = $q.WaitForExit(20000)
-Check '不用管理员也能建开机启动任务' ($q.ExitCode -eq 0 -and (Get-ScheduledTask AY-Anime-plain -ErrorAction SilentlyContinue)) "退出码 $($q.ExitCode)"
-Unregister-ScheduledTask AY-Anime-plain -Confirm:$false -ErrorAction SilentlyContinue
-Remove-Item "$env:PUBLIC\ay-plain.xml"; Remove-LocalUser ayplain
+$d = "$env:PUBLIC\ayplain"; New-Item -ItemType Directory -Force $d | Out-Null; icacls $d /grant '*S-1-1-0:(OI)(CI)F' | Out-Null
+$tmp = $env:TEMP, $env:TMP; $env:TEMP = $env:TMP = $d
+function Plain($a) {
+  $q = Start-Process "$dir\ay-core.exe" -ArgumentList '--autostart', $a -Credential (New-Object PSCredential 'ayplain', $sec) -WorkingDirectory $d -PassThru
+  $null = $q.Handle; $null = $q.WaitForExit(20000); $q.ExitCode
+}
+$c = Plain 'on'; $t = Get-ScheduledTask AY-Anime -ErrorAction SilentlyContinue
+Check '不用管理员也能建开机启动任务' ($c -eq 0 -and $t.Triggers.Count -eq 2 -and $t.Principal.UserId -like '*ayplain') "退出码 $c，$($t.Principal.UserId)，触发 $($t.Triggers.Count) 个"
+$c = Plain 'off'
+Check '不用管理员也能关掉' ($c -eq 4 -and -not (Get-ScheduledTask AY-Anime -ErrorAction SilentlyContinue)) "退出码 $c"
+$env:TEMP, $env:TMP = $tmp
+Remove-Item $d -Recurse -Force -ErrorAction SilentlyContinue; Remove-LocalUser ayplain
+$null = Start-Process "$dir\ay-core.exe" -ArgumentList '--autostart', 'on' -Wait
+Check '开机自启已恢复' (Task)
 
 Write-Host '==== 六、覆盖安装和卸载 ===='
 Start-Process "$dir\ay-tray.exe"; $null = Until 5 { Tray }
