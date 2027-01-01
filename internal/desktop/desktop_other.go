@@ -53,3 +53,5 @@ func QuitByUser() bool { return false }
 
 // TakeOverAutostart 在非 Windows 上不可用。
 func TakeOverAutostart() {}
+
+func RefreshIcons() {}

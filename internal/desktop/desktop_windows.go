@@ -199,3 +199,10 @@ func running(name string) bool {
 	}
 	return false
 }
+
+// RefreshIcons 让资源管理器丢掉缓存的图标重新读。Windows 按文件位置记图标，换了新版也照旧显示。
+// 要由 64 位程序发、并等它送达：32 位的安装程序自己发，重新读出来的还是旧的。
+func RefreshIcons() {
+	const assocChanged, flush = 0x08000000, 0x1000
+	windows.NewLazySystemDLL("shell32.dll").NewProc("SHChangeNotify").Call(assocChanged, flush, 0, 0)
+}

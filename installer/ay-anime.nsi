@@ -222,8 +222,9 @@ Section "-收尾"
   ${If} $Desk == 1
     CreateShortcut "$DESKTOP\${NAME}.lnk" "$INSTDIR\AY-Anime.exe"
   ${EndIf}
-  ; 让资源管理器重新读图标（SHCNE_ASSOCCHANGED），否则桌面上可能还显示旧版的。
-  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+  ; 让桌面和任务栏重新读图标，否则还显示旧版的。
+  nsExec::Exec /TIMEOUT=15000 '"$INSTDIR\ay-core.exe" --icons'
+  Pop $0
   System::Call 'kernel32::CloseHandle(p $Hold)'
   ; 安装前后台程序在运行的话，装好后马上接着运行，不用等下次开机。
   ${If} $Restart == 1

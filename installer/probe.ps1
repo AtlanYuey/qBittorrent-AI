@@ -35,19 +35,20 @@ Look '装好旧版'
 & 7z x (Get-Item got/AY-Anime-Setup/*.exe) -obin -y | Out-Null
 Get-ChildItem bin -Recurse -File | ForEach-Object FullName
 $n = Get-Content installer/ay-anime.nsi -Raw -Encoding utf8
-$old = "System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'"
+Copy-Item core/ay-core.exe bin/ay-core.exe -Force
+$old = "  nsExec::Exec /TIMEOUT=15000 '`"`$INSTDIR\ay-core.exe`" --icons'`n  Pop `$0`n"
+$n = $n -replace "`r`n", "`n"
 if (-not $n.Contains($old)) { throw '没找到那一行' }
-$f = "System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x1000, p 0, p 0)'"
-$e = "System::Call 'shell32::SHChangeNotify(i 0x2000, i 0x1005, w `"`$INSTDIR\AY-Anime.exe`", p 0)'"
-$new = switch ($How) { 'sleep5' { "Sleep 5000`r`n  $f" } 'sleep10' { "Sleep 10000`r`n  $f" } 'update' { "$e`r`n  $f" } default { $f } }
-if ($How -eq 'lnk') {
-  $n = $n.Replace('${NAME}.lnk" "$INSTDIR\AY-Anime.exe"', '${NAME}.lnk" "$INSTDIR\AY-Anime.exe" "" "$INSTDIR\AY-Anime.ico"').Replace('  WriteUninstaller "$INSTDIR\uninstall.exe"', "  File `"/oname=AY-Anime.ico`" `"`${ICON}`"`r`n  WriteUninstaller `"`$INSTDIR\uninstall.exe`"")
-}
+$new = switch ($How) { 'core' { $old } 'core-alive' { "$old  Sleep 30000`n" } 'ps32' { '' } }
 [IO.File]::WriteAllText("$PWD\installer\t.nsi", $n.Replace($old, $new), (New-Object Text.UTF8Encoding $true))
 & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 /DVERSION=2.5.1 '/DS=\' "/DBIN=$PWD\bin" "/DICON=$PWD\internal\desktop\icon.ico" "/DOUT=$PWD\t.exe" installer\t.nsi
 if ($LASTEXITCODE) { throw 'makensis 出错' }
-Start-Process "$PWD\t.exe" -ArgumentList '/S' -Wait
-if ($How -like 'after*') { Start-Sleep ([int]$How.Substring(5)); [Sh]::SHChangeNotify(0x08000000, 0x1000, [IntPtr]::Zero, [IntPtr]::Zero) }
+if ($How -eq 'core-alive') { Start-Process "$PWD\t.exe" -ArgumentList '/S'; Start-Sleep 18; Write-Host "::notice title=alive::安装程序还开着 $([bool](Get-Process t -ErrorAction SilentlyContinue))" }
+else { Start-Process "$PWD\t.exe" -ArgumentList '/S' -Wait }
+if ($How -eq 'ps32') {
+  $c = 'Add-Type -Namespace A -Name B -MemberDefinition ''[DllImport("shell32.dll")] public static extern void SHChangeNotify(int e, uint f, IntPtr a, IntPtr b);''; [A.B]::SHChangeNotify(0x08000000, 0x1000, [IntPtr]::Zero, [IntPtr]::Zero); "位数 $([IntPtr]::Size * 8)"'
+  & "$env:SystemRoot\SysWOW64\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($c)))
+}
 Look '刚装完'
 Start-Sleep 4
 Look '4 秒后'

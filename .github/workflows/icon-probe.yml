@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        how: [lnk, sleep5, sleep10, update, after0, after3]
+        how: [core, core-alive, ps32]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
@@ -22,6 +22,10 @@ jobs:
           path: got
           run-id: 53194221307
           github-token: ${{ github.token }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go build -ldflags "-H windowsgui" -o core/ay-core.exe ./cmd/ay-core
       - run: choco install nsis -y --no-progress
       - shell: pwsh
         run: ./installer/probe.ps1 ${{ matrix.how }}
