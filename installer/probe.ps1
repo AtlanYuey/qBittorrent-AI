@@ -28,17 +28,20 @@ Start-Process got/test-tools/AY-Anime-Setup-2.0.0.exe -ArgumentList '/S' -Wait; 
 $lnk = @("$env:PUBLIC\Desktop\AY-Anime.lnk", "$([Environment]::GetFolderPath('Desktop'))\AY-Anime.lnk") | Where-Object { Test-Path $_ } | Select-Object -First 1
 Write-Host "快捷方式 $lnk"
 Look '装好旧版'
-Start-Process (Get-Item got/AY-Anime-Setup/*.exe) -ArgumentList '/S' -Wait; Start-Sleep 4
-Look '装好新版'
-switch ($How) {
-  'wait' { Start-Sleep 45 }
-  'flush' { [Sh]::SHChangeNotify(0x08000000, 0x1000, [IntPtr]::Zero, [IntPtr]::Zero) }
-  'image' { foreach ($f in $exe, $lnk) { foreach ($s in 0x4000, 0x4001) { $i = New-Object Sh+FI; $null = [Sh]::SHGetFileInfoW($f, 0, [ref]$i, [Runtime.InteropServices.Marshal]::SizeOf($i), $s); Write-Host "$f $($i.i)"; [Sh]::SHUpdateImageW($exe, 0, 0, $i.i) } } }
-  'item' { foreach ($f in $exe, $lnk) { [Sh]::Path(0x2000, 0x1005, $f, [IntPtr]::Zero) } }
-  'ie4u' { Start-Process ie4uinit.exe -ArgumentList '-show' -Wait }
-  'lnk' { Copy-Item internal/desktop/icon.ico "$dir\AY-Anime.ico"; $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk); $s.IconLocation = "$dir\AY-Anime.ico,0"; $s.Save() }
-}
+# 用仓库里的安装脚本现编一个安装包，只改通知那一行。
+& 7z x (Get-Item got/AY-Anime-Setup/*.exe) -obin -y | Out-Null
+Get-ChildItem bin -Recurse -File | ForEach-Object FullName
+$n = Get-Content installer/ay-anime.nsi -Raw -Encoding utf8
+$old = "System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'"
+if (-not $n.Contains($old)) { throw '没找到那一行' }
+$f = "System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x1000, p 0, p 0)'"
+$new = switch ($How) { 'as-is' { $old } 'flush' { $f } 'flush-late' { "Sleep 1500`r`n  $f" } 'flush-twice' { "$f`r`n  Sleep 1500`r`n  $f" } }
+[IO.File]::WriteAllText("$PWD\installer\t.nsi", $n.Replace($old, $new), (New-Object Text.UTF8Encoding $true))
+& "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /V2 /DVERSION=2.5.1 "/DBIN=$PWD\bin" "/DICON=$PWD\internal\desktop\icon.ico" "/DOUT=$PWD\t.exe" installer\t.nsi
+if ($LASTEXITCODE) { throw 'makensis 出错' }
+Start-Process "$PWD\t.exe" -ArgumentList '/S' -Wait
+Look '刚装完'
 Start-Sleep 4
-Look "用了 $How"
+Look '4 秒后'
 Start-Sleep 15
-Look "再等 15 秒"
+Look '再等 15 秒'
