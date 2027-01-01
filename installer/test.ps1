@@ -295,6 +295,11 @@ Api ai/use @{ Provider = 'custom'; Base = 'http://127.0.0.1:18999/v1'; Key = 'te
 $name20 = $null
 foreach ($i in 1..3) { try { $name20 = (Api add @{ ID = 622288; Typed = 'FX 战士久留美' }).name; break } catch { Write-Host $_; Start-Sleep 3 } }
 Start-Sleep 2
+# 前面装过新版，桌面上还是缓存的新图标。清掉缓存，让桌面先显示旧版的，和用户升级前一样。
+Stop-Process -Name explorer -Force; Start-Sleep 1
+Remove-Item "$env:LOCALAPPDATA\IconCache.db", "$env:LOCALAPPDATA\Microsoft\Windows\Explorer\iconcache*.db" -Force -ErrorAction SilentlyContinue
+if (-not (Until 8 { Get-Process explorer -ErrorAction SilentlyContinue })) { Start-Process explorer }
+Start-Sleep 8
 $was = Pink $exe; Desktop 'desktop-old'
 Start-Process $Setup -ArgumentList '/S' -Wait
 $v = Until 30 { $x = (Api session).version; if ($x -ne '2.0.0') { $x } }
