@@ -142,12 +142,16 @@ pub fn detail(a: &mut App) -> El {
             row![
                 main_btn(&t, "检查更新").on(move |a| a.act("/api/show/check", json!({"ID": i1}), "正在检查更新")),
                 icon_btn(&t, if paused { Icon::Play } else { Icon::Pause }, if paused { "继续追" } else { "暂停" }).on(move |a| a.act(if paused { "/api/show/resume" } else { "/api/show/pause" }, json!({"ID": i2}), if paused { "已继续" } else { "已暂停" })),
-                icon_btn(&t, Icon::Trash, "不追了").on(move |a| {
-                    let id = i3.clone();
-                    ask(a, &format!("不再追《{name}》？"), "以后的集不会再下载。", "不追了", true, Some("同时删除已下载的视频和字幕"), move |a, files| {
-                        a.act("/api/show/remove", json!({"ID": id, "Files": files}), "已停止追这部番");
-                        a.go(Page::Shows);
-                    });
+                // 不追了收在菜单里，点了还要再确认，免得误点。
+                more_btn(&t).on(move |a| {
+                    let (id, name) = (i3.clone(), name.clone());
+                    a.popup(vec![item("不追了…", move |a| {
+                        let id = id.clone();
+                        ask(a, &format!("不再追《{name}》？"), "以后的集不会再下载。", "不追了", true, Some("同时删除已下载的视频和字幕"), move |a, files| {
+                            a.act("/api/show/remove", json!({"ID": id, "Files": files}), "已停止追这部番");
+                            a.go(Page::Shows);
+                        });
+                    }).icon(Icon::Trash).bad()]);
                 }),
                 dim(&t, when).lines(1).grow()
             ].gap(8.).trbl(10., 0., 0., 0.),

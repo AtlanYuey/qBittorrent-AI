@@ -242,7 +242,7 @@ function drawShow() {
       h("div.row", { class: "acts" },
         h("button.btn.main", { onclick: () => post("show/check", {}, "正在检查更新") }, "检查更新"),
         h("button.btn", { onclick: () => post(s.paused ? "show/resume" : "show/pause", {}, s.paused ? "已继续" : "已暂停") }, s.paused ? "继续追" : "暂停"),
-        h("button.btn.danger", { onclick: () => removeDialog(s) }, "不追了"),
+        menu("show", [["不追了…", () => removeDialog(s), "danger"]], "更多"),
         h("span.small.soft", {}, "上次检查 " + (when(s.lastCheck) || "还没有"), !s.paused && !zero(s.nextCheck) && "，下次 " + when(s.nextCheck))))),
     h("section.panel.block", {}, h("header", {}, h("h2", {}, "剧集")), s.eps.length ? s.eps.map(e => epRow(s, e, post)) : h("div.empty", {}, "还没有剧集信息")),
     subPanel(s, post),
@@ -269,9 +269,9 @@ function epRow(s, e, post) {
       h("div.small.soft", { title: e.sub.from }, e.sub.detail, e.sub.manual ? `（手动平移 ${(e.sub.manual / 1000).toFixed(1)} 秒）` : "", e.sub.state === "waiting" && !zero(e.sub.next) && "，" + when(e.sub.next) + " 再试")]),
     m.length ? menu("ep" + e.n, m) : h("span"));
 }
-function menu(key, items) {
-  const box = h("div.menu", {}, h("button.btn.slim", { "aria-haspopup": "true", "aria-expanded": String(openMenu === key), onclick: ev => { ev.stopPropagation(); openMenu = openMenu === key ? null : key; drawShow(); } }, "操作"));
-  if (openMenu === key) box.append(h("div", {}, items.map(([t, f]) => h("button", { onclick: () => { openMenu = null; drawShow(); f(); } }, t))));
+function menu(key, items, label = "操作") {
+  const box = h("div.menu", {}, h("button.btn", { class: key === "show" ? "" : "slim", "aria-haspopup": "true", "aria-expanded": String(openMenu === key), onclick: ev => { ev.stopPropagation(); openMenu = openMenu === key ? null : key; drawShow(); } }, label));
+  if (openMenu === key) box.append(h("div", {}, items.map(([t, f, c]) => h("button", { class: c, onclick: () => { openMenu = null; drawShow(); f(); } }, t))));
   return box;
 }
 document.addEventListener("click", () => { if (openMenu) { openMenu = null; if (route()[0] === "show") drawShow(); } });
@@ -300,9 +300,9 @@ function dialog(title, body, okText, ok, danger) {
 const ask = (title, text, okText, ok) => dialog(title, h("p", {}, text), okText, ok);
 function removeDialog(s) {
   const box = h("input", { type: "checkbox" });
-  dialog(`不再追《${s.name}》`, h("label.check", {}, box, h("span", {}, "同时删除程序下载的视频和字幕")), "不追了", async () => {
+  dialog(`不再追《${s.name}》？`, [h("p", {}, "以后的集不会再下载。"), h("label.check", {}, box, h("span", {}, "同时删除已下载的视频和字幕"))], "不追了", async () => {
     await act(() => api("show/remove", { ID: s.id, Files: box.checked }), "已停止追番"); location.hash = "#/shows";
-  });
+  }, true);
 }
 function shift(s, e, post) {
   const i = h("input", { type: "number", step: "0.1", value: "0", "aria-label": "秒数" });

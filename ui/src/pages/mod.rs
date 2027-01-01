@@ -62,11 +62,12 @@ fn menu(a: &mut App) -> Option<El> {
     let m = a.menu.as_ref()?;
     let (at, right, items) = (m.at, m.right, m.items.clone());
     let k = a.ui.ease_from("menu", 0.3, 1.);
+    let red = rgb(if t.dark { 0xff6259 } else { 0xc42b1c }); // 主题里的 bad 在深色下偏粉，这里要一眼看出是红的
     let any_icon = items.iter().any(|i| i.icon.is_some() || i.on);
     let long = items.len() > 14;
     let kids: Vec<El> = items.into_iter().map(|i| {
-        let c = if i.bad { t.bad } else { t.text };
-        let mark = if i.on { icon(Icon::Check, 14., t.accent) } else if let Some(x) = i.icon { icon(x, 15., if i.bad { t.bad } else { t.soft }) } else { row![].w(14.) };
+        let c = if i.bad { red } else { t.text };
+        let mark = if i.on { icon(Icon::Check, 14., t.accent) } else if let Some(x) = i.icon { icon(x, 15., if i.bad { red } else { t.soft }) } else { row![].w(14.) };
         let act = i.act.clone();
         row![any_icon.then(|| row![mark].w(16.).middle()), text(i.text).lines(1).color(c)].gap(8.).pads(0., 10.).h(28.).r(4.).over(t.hover).on(move |a| {
             a.menu = None;

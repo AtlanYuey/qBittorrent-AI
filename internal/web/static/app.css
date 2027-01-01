@@ -35,6 +35,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .btn:disabled{opacity:.55;cursor:default}
 .btn.main{background:var(--brand);border-color:var(--brand);color:var(--brand-ink);font-weight:600}
 .btn.danger{color:var(--red)}
+.btn.main.danger,.btn.main.danger:hover{background:#c42b1c;border-color:#c42b1c;color:#fff}
 .btn.slim{padding:3px 10px;font-size:13px}
 input[type=text],input[type=password],input[type=number],select,textarea{width:100%;background:var(--panel);border:1px solid var(--line);border-bottom-color:var(--edge);border-radius:4px;padding:7px 11px}
 input::placeholder{color:var(--soft);opacity:.8}
@@ -156,6 +157,9 @@ section.block>header{display:flex;align-items:center;gap:10px;padding:13px 18px;
 .menu>div{position:absolute;right:0;top:calc(100% + 4px);background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #0003;z-index:4;min-width:190px;padding:5px}
 .menu>div button{display:block;width:100%;text-align:left;border:0;background:none;padding:7px 11px;border-radius:6px;cursor:pointer}
 .menu>div button:hover{background:var(--well)}
+.menu>div button.danger{color:#c42b1c}@media(prefers-color-scheme:dark){.menu>div button.danger{color:#ff6259}}
+.acts .menu>div{left:0;right:auto;min-width:130px}
+@media(max-width:560px){.acts .menu>div{left:auto;right:0}}
 .track{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:2px 12px;padding:11px 18px;border-bottom:1px solid var(--line);align-items:center}
 .track:last-child{border:0}
 .track.now{background:var(--brand-wash)}

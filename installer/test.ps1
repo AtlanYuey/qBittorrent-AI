@@ -163,7 +163,7 @@ Write-Host "::notice title=资源站::共 $(@(Api sites).Count) 个，读不到 
 
 $themes = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 Set-ItemProperty $themes AppsUseLightTheme 0
-Run-UI 'dark' @('wait 我的追番', 'sleep 1500', 'shot d0', 'click 我的追番', 'sleep 800', 'click FX', 'wait 字幕来源', 'sleep 800', 'shot d1', 'click 设置', 'click AI', 'sleep 1200', 'shot d2') @('--scale', '1.5')
+Run-UI 'dark' @('wait 我的追番', 'sleep 1500', 'shot d0', 'click 我的追番', 'sleep 800', 'click FX', 'wait 字幕来源', 'sleep 800', 'shot d1', 'gone 不追了', 'click 更多', 'wait 不追了…', 'sleep 400', 'shot d3', 'click 不追了…', 'wait 以后的集不会再下载', 'sleep 400', 'shot d4', 'click 取消', 'gone 以后的集不会再下载', 'click 设置', 'click AI', 'sleep 1200', 'shot d2') @('--scale', '1.5')
 Set-ItemProperty $themes AppsUseLightTheme 1
 
 Write-Host '==== 四、连接端：另一份设置，自动找到主端并配对 ===='

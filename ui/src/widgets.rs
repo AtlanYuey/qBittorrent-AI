@@ -22,6 +22,10 @@ pub fn bad_btn(label: &str) -> El {
 pub fn icon_btn(t: &Theme, i: Icon, label: &str) -> El {
     row![icon(i, 15., t.soft), text(label).lines(1)].gap(6.).trbl(0., 13., 0., 10.).h(30.).r(4.).bg(t.ctl).line(t.line).over(t.hover).middle()
 }
+/// 和普通按钮一样有底色，但只有“更多”图标，点了弹出菜单。
+pub fn more_btn(t: &Theme) -> El {
+    row![icon(Icon::More, 16., t.soft)].size(34., 30.).r(4.).bg(t.ctl).line(t.line).over(t.hover).middle().tip("更多")
+}
 /// 只有图标的小按钮。
 pub fn tool(t: &Theme, i: Icon, tip: &str) -> El {
     row![icon(i, 16., t.soft)].size(28., 28.).r(4.).over(t.hover).middle().tip(tip)
@@ -114,6 +118,11 @@ impl Item {
     }
     pub fn tick(mut self, on: bool) -> Item {
         self.on = on;
+        self
+    }
+    /// 红色，用在删东西的操作上。
+    pub fn bad(mut self) -> Item {
+        self.bad = true;
         self
     }
 }
