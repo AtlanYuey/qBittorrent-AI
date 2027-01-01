@@ -73,13 +73,18 @@ function Api($path, $body) {
   Invoke-RestMethod $u -Method Post -Headers $h -TimeoutSec 60 -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json -Depth 6)))
 }
 function Rules($n) { (netsh advfirewall firewall show rule name="$n" verbose | Out-String) }
-# 文件在资源管理器里的图标是不是现在这个：数一数播放键的粉色有几个点。
-function Pink($path) {
-  $b = [System.Drawing.Icon]::ExtractAssociatedIcon($path).ToBitmap(); $n = 0
-  foreach ($y in 0..($b.Height - 1)) { foreach ($x in 0..($b.Width - 1)) { $c = $b.GetPixel($x, $y); if ($c.A -gt 200 -and $c.R -gt 235 -and [Math]::Abs($c.G - 143) -lt 25 -and [Math]::Abs($c.B - 181) -lt 20) { $n++ } } }
+# 数一数新图标里播放键的粉色有几个点，用来判断显示的是不是新图标。
+function Dots($b, $w, $h) {
+  $n = 0
+  foreach ($y in 0..($h - 1)) { foreach ($x in 0..($w - 1)) { $c = $b.GetPixel($x, $y); if ($c.A -gt 200 -and $c.R -gt 235 -and [Math]::Abs($c.G - 143) -lt 25 -and [Math]::Abs($c.B - 181) -lt 20) { $n++ } } }
   $n
 }
-function Desktop($name) { (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 3; Screen-Shot $name }
+function Pink($path) { $b = [System.Drawing.Icon]::ExtractAssociatedIcon($path).ToBitmap(); Dots $b $b.Width $b.Height }
+# 桌面最左边一列图标里的粉色点数。
+function Desktop($name) {
+  (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 3; Screen-Shot $name | Out-Null
+  $b = [System.Drawing.Image]::FromFile("$out\$name.png"); $n = Dots $b 90 800; $b.Dispose(); $n
+}
 function Task { Get-ScheduledTask -TaskName AY-Anime -ErrorAction SilentlyContinue }
 function Tray { Get-Process ay-tray -ErrorAction SilentlyContinue }
 function RunKey { Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' }
@@ -87,6 +92,16 @@ $os = Get-CimInstance Win32_OperatingSystem
 Write-Host "::notice title=系统::$($os.Caption) $($os.Version)"
 try { Set-DisplayResolution -Width 1920 -Height 1080 -Force; Start-Sleep 2 } catch { Write-Host "分辨率没改成：$_" }
 $fake = Start-Process $FakeAI -PassThru
+
+Write-Host '==== 零、桌面上的旧图标会换成新的 ===='
+# 要放在最前面：Windows 按文件位置记着图标，这台机器上还没出现过新图标时才测得准。
+Start-Process $Setup20 -ArgumentList '/S' -Wait
+$a = Desktop 'desktop-old'
+Start-Process $Setup -ArgumentList '/S' -Wait
+$b = Desktop 'desktop-new'
+Check '升级后桌面图标马上换新' ($b - $a -ge 20) "粉色点 $a → $b"
+Start-Process "$dir\uninstall.exe" -ArgumentList '/S' -Wait; Start-Sleep 6
+if (Test-Path $data) { Move-Item $data "$out\icon-data" }
 
 Write-Host '==== 一、装 1.0，追一部番 ===='
 Start-Process $OldSetup -ArgumentList '/S' -Wait
@@ -295,18 +310,12 @@ Api ai/use @{ Provider = 'custom'; Base = 'http://127.0.0.1:18999/v1'; Key = 'te
 $name20 = $null
 foreach ($i in 1..3) { try { $name20 = (Api add @{ ID = 622288; Typed = 'FX 战士久留美' }).name; break } catch { Write-Host $_; Start-Sleep 3 } }
 Start-Sleep 2
-# 前面装过新版，桌面上还是缓存的新图标。清掉缓存，让桌面先显示旧版的，和用户升级前一样。
-Stop-Process -Name explorer -Force; Start-Sleep 1
-Remove-Item "$env:LOCALAPPDATA\IconCache.db", "$env:LOCALAPPDATA\Microsoft\Windows\Explorer\iconcache*.db" -Force -ErrorAction SilentlyContinue
-if (-not (Until 8 { Get-Process explorer -ErrorAction SilentlyContinue })) { Start-Process explorer }
-Start-Sleep 8
-$was = Pink $exe; Desktop 'desktop-old'
+$was = Pink $exe
 Start-Process $Setup -ArgumentList '/S' -Wait
 $v = Until 30 { $x = (Api session).version; if ($x -ne '2.0.0') { $x } }
 Check '2.0 直接装新版' ($v) $v
 $n = 'AY-Anime.exe', 'ay-core.exe', 'ay-tray.exe', 'uninstall.exe' | ForEach-Object { Pink "$dir\$_" }
 Check '图标都换成新的' ($was -eq 0 -and @($n | Where-Object { $_ -lt 10 }).Count -eq 0) "旧版 $was，新版 $($n -join ' ')"
-Desktop 'desktop-new'
 $cf = (Api config).config
 Check '2.0 的设置还在' ($cf.root -eq $root -and $cf.waitHours -eq 4 -and ($cf.order -join ',') -eq 'CR,B-Global,字幕组,Baha' -and ($cf.groups -join ',') -eq '喵萌奶茶屋,LoliHouse') "$($cf.order -join ',')"
 Check '关掉的资源站仍然关着，新的站已打开' ((@($cf.sitesOff) | Sort-Object) -join ',' -eq ((@('AniBT', '蜜柑计划') | Sort-Object) -join ',') -and @((Api sites) | Where-Object on).Count -eq 9) ($cf.sitesOff -join ',')
