@@ -1,139 +1,91 @@
+<div align="center">
+
 <img src="internal/web/static/icon.svg" width="112" alt="">
 
 # AY-Anime
 
-**[下载最新版](https://github.com/AtlanYuey/AY-Anime/releases/latest)** · 64 位 Windows 10 或更新版本
+Windows 上的自动追番软件
 
-装在 Windows 上的自动追番程序。说一句“我要追《FX 战士久留美》”，或者发一张新番表的图，之后的找源、下载、补集、配字幕、改名都由它完成。
+[下载](https://github.com/AtlanYuey/AY-Anime/releases/latest) ｜ [更新内容](#更新) ｜ [使用说明](docs/guide.md) ｜ [反馈问题](https://github.com/AtlanYuey/AY-Anime/issues)
 
-- **像聊天一样用**：打字、一行写一部，或者直接发图。一张图里的番会一次全部找出来，核对一眼就能全部开始追。
-- **最近更新**：打开就是这一页。每部番按最近一次更新的日期往下排，最新的在最上面，写明几点更新、能不能看了。一天可以算到 24～30 点，例如算到 26 点时，凌晨 1:30 更新的列在前一天，钟点仍写 01:30，并注明实际日期。
-- **看过没有**：在一部番上点右键（或点右边的“···”）选“已观看”，它就从“没看的”里收起来，来了新的一集再出现；攒了好几集时可以选看到第几集。“全部”里什么都有：看过的变淡，还没更新的排在最后并写上哪天播。左边的列表也分成“没看的”和“等更新”两组。标记存在主端上，每台电脑看到的一样。
-- **自动选源**：默认按 CR → B-Global → 字幕组 → Baha 的顺序选，可以自己排。CR、B-Global、Baha 有好几家搬运组同时发时，按单独的搬运组名单选；字幕组有好几家时，先看画面有多精细，不选最小的。选定后长期锁定，前三集内出现优先级更高的来源才会换。
-- **资源站全部都看**：内置十一个资源站，像 RSS 阅读器一样定时读一遍，哪个站先更新就先从哪个站拿。还可以自己添加网站或 RSS。
-- **出问题自己处理**：主源超过 6 小时没更新，先下备用源，主源补上后自动换回；主源断更就换来源；没人做种就换种子；单集找不到就从合集里只下那一集。
-- **字幕来源由你定**：把视频内封的和 Telegram 频道里的（B-Global、Netflix、CR、YouTube、字幕组……）全部列出来，可以并排对比译文，选定后每一集都用它。不选就自动挑，并对照视频里的外语字幕校准时间。最后统一改成你的字体、字号和描边，文件名与视频相同。
-- **文件夹**：发图或粘贴番单后，先把每部番的文件夹准备好，还没有资源的也会建。已经建好但译名不同的，认出来后改成正式名。
-- **归档**：`保存位置\2026-10\FX 战士久留美\FX 战士久留美 S01E01.mkv` 和同名 `.ass` 放在一起。
-- **两台电脑互联**：长期开机的电脑当“主端”，平时用的电脑当“连接端”，装同一个程序，在同一个网络里自动找到对方。
+</div>
 
-界面是原生程序：用 Rust 编写，由 Direct2D 和 DirectWrite 直接绘制，不含浏览器内核。颜色用 Windows 11 的标准灰色，深浅和强调色跟随系统。
+告诉它想追哪些番，出了新的一集就会自动下载、配好字幕、改好名字，打开就能看。
 
-### 关掉窗口以后
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/recent-dark.webp">
+  <img src="docs/img/recent.webp" alt="最近更新">
+</picture>
 
-- **主端**：后台程序 `ay-core.exe` 继续追番，右下角有图标。开机自启用的是“任务计划程序”里的 `AY-Anime` 任务：登录 Windows 后马上启动，不用排队；意外停掉时，5 分钟内会重新启动。自己在图标菜单里点“退出”的不会被拉起来，下次登录时再启动。停在登录界面时不会运行，要让停电重启后也能自动恢复，需要在 Windows 里设置自动登录。
-- **连接端**：只在右下角留一个图标（`ay-tray.exe`），点一下重新打开，几乎不占资源。有新集可以看了（字幕也配好）时，它会弹一条通知，点通知就打开“最近更新”；关机时错过的，下次连上主端后补一条。它只和你的主端通信：一直挂着一个请求，有新集时主端才回应。可以在“设置 → 通用”里关掉通知、改成关窗就退出，或者登录 Windows 时就出现。
+## 功能
+
+- 打字或者发图加番，一张新番表里的可以一次全加上
+- 按更新日期排列，没看的、看过的、还没更新的分开放
+- 右键标“已观看”
+- 自动找资源下载，断更或没人做种时换别的来源
+- 来源的先后顺序可以自己排，内置 11 个资源站，也能加自己的 RSS
+- 字幕从视频和 Telegram 频道里找，用哪一家可以自己挑，字体样式统一
+- 视频和字幕放在一起，按季度分文件夹
+- 两台电脑一起用：一台一直开着下载，另一台用来看和操作
+- 有新集能看了会弹通知
+- 浅色、深色跟随系统
+- 可以接 AI 来认图、聊天加番，用 ChatGPT 账号登录或者填 API 密钥都行，不接也能用
+
+## 截图
+
+| 发一张新番表，全部加上 | 我的追番 |
+| :---: | :---: |
+| <img src="docs/img/add.webp" alt="添加番剧"> | <img src="docs/img/shows.webp" alt="我的追番"> |
+| **右键标“已观看”** | **挑字幕来源** |
+| <img src="docs/img/seen.webp" alt="右键菜单"> | <img src="docs/img/subs.webp" alt="字幕来源"> |
+
+## 更新
+
+### 0.0.1
+
+第一个公开版。和之前的测试版相比：
+
+- 新增右键标“已观看”，看过的从列表里收起来，出了新的一集再出现
+- 新增“没看的 / 全部”切换，左边的列表也分成“没看的”和“等更新”
+- 新增通知：新的一集能看了，平时用的那台电脑右下角会弹出来
+- 还没更新的番排到最后，写上哪天播
+- “不追了”移到“···”菜单里，点了会再问一次
+- 换了新图标
+
+以后每一版改了什么，都写在[发布页](https://github.com/AtlanYuey/AY-Anime/releases)。
 
 ## 安装
 
-需要 64 位 Windows 10 或更新版本。主端还需要 qBittorrent 4.4 以上（增强版也可以）。
+需要 64 位 Windows 10 或 11，以及 [qBittorrent](https://www.qbittorrent.org/download) 4.4 以上（增强版也可以）。
 
-1. 主端：在 qBittorrent 的“工具 → 选项 → Web UI”里勾选启用，设好用户名和密码，记下端口。
-2. 从[发布页](https://github.com/AtlanYuey/AY-Anime/releases/latest)下载 `AY-Anime-Setup-0.0.1.zip`，解压后运行里面的安装程序。安装包没有数字签名，Windows 可能提示“已保护你的电脑”，点“更多信息 → 仍要运行”。
-3. 第一次打开时选“主端”或“连接端”，按引导走完就能用。
+1. 在 qBittorrent 的“工具 → 选项 → Web UI”里勾选启用，设好用户名和密码。
+2. 到[发布页](https://github.com/AtlanYuey/AY-Anime/releases/latest)下载 `AY-Anime-Setup` 开头的 zip，解压后运行。
+3. 第一次打开选“主端”，跟着引导走完。
 
-qBittorrent 和主端要装在同一台电脑上，因为程序需要直接读写下载好的文件。
+安装时如果提示“Windows 已保护你的电脑”，点“更多信息 → 仍要运行”，因为安装包还没有数字签名。
 
-### 升级
+还有一台电脑想一起用，就装同一个安装包，选“连接端”，输入主端上显示的配对码。连接端不用装 qBittorrent。
 
-直接运行新安装包，不用先卸载。公开发布前的测试版（追番助手 1.x、AY-Anime 2.x）也一样，版本号从 0.0.1 重新算起，不影响覆盖安装。在追的番、设置、Telegram 登录和已下载的文件都会保留；从 1.x 升级时，开机自启、防火墙规则和快捷方式会一并换过来。
+更新时直接运行新的安装包，在追的番和设置都会留着。
 
-### 连接第二台电脑
-
-在另一台电脑上装同一个程序，选“连接端”，点一下列出来的主端，输入主端上显示的 6 位配对码。配对码 10 分钟内有效，只能用一次。
-
-不想装程序的设备也可以用浏览器：在“设置 → 设备与访问”里打开“浏览器访问”并设置密码。
-
-程序之间用普通 HTTP 通信，只适合家里的局域网。不要把端口映射到公网；在外面用请走 VPN 或 Tailscale 之类的加密通道。
-
-### AI
-
-不接入 AI 也能按番名追番。接入后可以看图认番、听懂随意的说法、整理字幕来源、评价译文。
-
-接入有两种办法：
-
-**用 ChatGPT 会员额度，不用填密钥。** 在“设置 → AI”点“使用 ChatGPT 登录”，在浏览器里登录并允许使用套餐，回来点一个模型就行。Go、Plus、Pro、Business 账号可用，用量算在你自己的套餐里，可以在 ChatGPT 的“设置 → 用量”里查看，也能给 AY-Anime 单独设上限。走的是 OpenAI 给开源和本地程序开放的[正式接口](https://developers.openai.com/siwc/token-sharing-open-source)，AY-Anime 看不到你的 ChatGPT 聊天记录；登录令牌加密保存在主端，删掉用它的 AI 时会一起退出。在连接端上也可以登录；用手机浏览器登录时，最后会停在一个打不开的页面，把它的网址粘贴回来就行。
-
-Claude 和 Gemini 的会员账号不能这样用：[Anthropic](https://code.claude.com/docs/en/legal-and-compliance) 和 [Google](https://github.com/google-gemini/gemini-cli/blob/main/docs/resources/tos-privacy.md) 都不允许其他程序借用会员登录，Google 还说明可能因此停用账号。这两家请用 API 密钥。
-
-**用 API 密钥。** 把密钥粘贴进“设置 → AI”，程序会认出是哪家，然后列出这家的全部模型，点一个就开始用。密钥的样子和好几家相同时，会列出候选让你点，不会拿着密钥挨家去试。内置了两百多家服务商，也可以填自定义接口或用本机的 Ollama、LM Studio。发图需要选标着“能看图”的模型。
-
-可以接入好几个 AI，也可以给同一家加好几个模型，用上移、下移排先后。前一个没反应、额度用完或出错时，会自动换下一个接着答；出错的先歇几分钟，之后再回头用它。多久没反应就换可以改，默认 45 秒，看图时翻倍；一直在回答的不会打断。发图时只用能看图的那些。
-
-模型不能看图，或者想用自己常用的 AI：点“添加番剧”页右上角的“给其他 AI 用的范本”，把范本和图片一起发给那个 AI，再把它的回答粘贴回来。
-
-### Telegram
-
-用来查找和下载字幕频道里的字幕。不登录也能追番，只是会优先选自带中文字幕的来源。
-
-1. 打开 <https://my.telegram.org/apps>，登录后创建一个应用，得到 `api_id` 和 `api_hash`。
-2. 填到“设置 → Telegram”，点“显示登录二维码”，用手机 Telegram 的“设置 → 设备 → 扫描二维码”扫码。
-
-登录凭证只保存在主端上，用 Windows 账号加密。程序只读取你填的字幕频道；开启通知后会往你自己的收藏夹发消息。
-
-### 网络
-
-程序默认跟随 Windows 系统代理，也可以在“设置 → 网络代理”里指定。连接 qBittorrent 和局域网设备时不走代理。
-
-### 资源站
-
-内置 AnimeGarden、蜜柑计划、Nyaa、AniBT、動漫花園、ACG.RIP、黒ネズミたち专页、萌番组、末日動漫、MioBT 和漫猫动漫，可以在“设置 → 来源”里逐个开关。
-
-自己添加时，填下面任意一种地址：
-
-- 网站首页：程序会找出它的 RSS。
-- RSS 地址：只看它的最新发布。
-- 带 `{q}` 的搜索 RSS，例如 `https://nyaa.si/?page=rss&q={q}`：`{q}` 会换成番名，这样还能补以前的集数。
-
-某个站让程序慢一点（HTTP 429）时，会按它要求的时间暂停，其他站照常。连续三小时读不到才会写进运行记录。
-
-## 可以怎么说
-
-- 我要追《FX 战士久留美》
-- 这几部都要：（一行一部，或者一张图）
-- 把《FX 战士久留美》换成桜都字幕组
-- 《FX 战士久留美》更新到第几集了
-- 暂停《FX 战士久留美》/ 继续追《FX 战士久留美》
-
-## 字幕样式
-
-默认值取自 Aegisub 脚本 Auto AtlanYuey Mod：画布 3840×2160，字体 AtlanYuey Sans R SC SemiBold，字号 185，描边 6，阴影 0，边距 60。可以在设置里改，再点“套用到已有字幕”。
-
-与原脚本不同的是：只有对白改成这个样式。画面上的招牌、标题和特效字保留原来的字体，位置和大小按画布比例换算，不会跑位。
-
-这个字体来自 [AY-Fonts](https://github.com/AtlanYuey/AY-Fonts)，安装包里已经带了一份，安装时会装进 Windows。播放视频的电脑（或手机）上也要装它，否则播放器会用别的字体代替。装了 AY-Anime 的电脑已经带上；没装的，可以在“设置 → 字幕样式”里把字体文件存出来。
-
-## 常见问题
-
-- **连接端找不到主端**：确认主端开着、两台电脑在同一个网络、安装时勾选了“允许同一局域网里的设备互联”。还是找不到就直接填主端的地址，例如 `192.168.1.10`。
-- **忘记访问密码**：在主端的“设置 → 设备与访问”里可以直接重设。
-- **字幕时间不对**：在番的详情页点那一集的菜单，选“调整字幕时间”，或者换一个字幕来源。
-- **数据在哪里**：主端的 `%APPDATA%\AY-Anime`，托盘菜单里可以直接打开。
-
-## 从源码构建
-
-在 Linux 上交叉编译，需要 Go、Rust（`rustup target add x86_64-pc-windows-gnu`）、mingw-w64 和 [NSIS](https://nsis.sourceforge.io/)：
-
-```bash
-./build.sh
-```
-
-- `cmd/ay-core`、`internal`：后台程序（Go），包括找源、下载、字幕、对话和接口。
-- `ui`：界面（Rust），以及连接端的右下角图标 `ui/src/tray.rs`。`ui/src/win` 是 Windows 上的窗口和绘制，其余部分在 Linux 上也能编译，用来跑界面脚本和截图。
-- `installer`：安装包，以及在真实 Windows 上检查升级、界面、互联和卸载的脚本。
-
-推送后由 GitHub Actions 打包，并在真实的 Windows 上检查。在网页上发布 `v版本号` 后，会自动把这次提交检查通过的安装包附到发布页。
-
-测试用 `go test ./...` 和 `cd ui && cargo test`。设置 `LIVE=1` 会访问真实资源站；设置 `QB_A`、`QB_B`、`QB_PORT_B` 会用两个真实的 qBittorrent 跑端到端测试。
+AI、Telegram 字幕、资源站、字幕样式怎么设置，见[使用说明](docs/guide.md)。
 
 ## 说明
 
-AY-Anime 只检索公开的资源索引，把选中的条目交给你自己的 qBittorrent 下载，不提供也不存放任何影片和字幕。请遵守所在地的法律，支持正版。
+AY-Anime 只检索公开的资源索引，交给你自己的 qBittorrent 下载，不提供也不存放任何影片和字幕。请遵守所在地的法律，支持正版。
 
 ## 致谢
 
-思路参考了 [ani-rss](https://github.com/wushuo894/ani-rss) 和 [AutoBangumi](https://github.com/EstrellaXD/Auto_Bangumi)，代码为独立编写。安装包附带 [AtlanYuey Sans R](https://github.com/AtlanYuey/AY-Fonts) 字体，按 SIL Open Font License 1.1 分发。简繁转换的词典来自 [OpenCC](https://github.com/BYVoid/OpenCC)，AI 服务商目录来自 [models.dev](https://models.dev)。用到的全部开源组件和许可写在安装文件夹的 `licenses.txt` 里。番剧信息来自 [Bangumi 番组计划](https://bgm.tv)，资源索引来自 [AnimeGarden](https://animes.garden)、蜜柑计划、Nyaa、AniBT、動漫花園、ACG.RIP、萌番组、末日動漫、MioBT 和漫猫动漫。
+- [ani-rss](https://github.com/wushuo894/ani-rss)、[AutoBangumi](https://github.com/EstrellaXD/Auto_Bangumi)：思路参考
+- [Bangumi 番组计划](https://bgm.tv)：番剧信息
+- [AnimeGarden](https://animes.garden)、蜜柑计划、Nyaa、AniBT、動漫花園、ACG.RIP、萌番组、末日動漫、MioBT、漫猫动漫：资源索引
+- [OpenCC](https://github.com/BYVoid/OpenCC)：简繁转换词典
+- [models.dev](https://models.dev)：AI 服务商目录
+
+用到的全部开源组件写在安装文件夹的 `licenses.txt` 里。
 
 ## 许可
 
-AY-Anime 的代码按 [MIT 许可证](LICENSE)开放。附带的字体、简繁词典和其他开源组件沿用各自的许可。
+[MIT](LICENSE)。附带的 [AtlanYuey Sans R](https://github.com/AtlanYuey/AY-Fonts) 字体按 SIL Open Font License 1.1 分发，其他组件沿用各自的许可。
+
+想自己编译，见[从源码构建](docs/build.md)。
